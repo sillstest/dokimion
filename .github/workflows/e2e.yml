@@ -1,0 +1,97 @@
+name: E2E (Selenium)
+
+# Headless Selenium/NUnit end-to-end tests (Dokimion_Tests, .NET 6 + Chrome).
+# Stands up the full stack (app + Mongo), restores a FIXED seed dump so the test users/projects
+# exist, then runs the C# suite headless against it. Slower + flakier than unit tests, so this is
+# manual / nightly, NOT on every push.
+#
+# Requires the sanitized seed archive at the path below (regenerate with deploy/build-e2e-seed.sh).
+# ubuntu-latest ships Google Chrome; Selenium Manager auto-resolves the matching chromedriver.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * *'   # nightly 06:00 UTC
+
+permissions:
+  contents: read
+
+env:
+  APP_PORT: '8088'
+  SEED_ARCHIVE: Dokimion_Tests/fixtures/seed.archive.gz
+  # AES ciphertext of the admin password "DockerTest1" (not secret — local test admin).
+  # The app is started with this; the suite is told AdminPass=DockerTest1 to match.
+  ADMIN_CIPHER: 'FG/0LUKeO6TOxvuvfz7dyw=='
+  ADMIN_PLAINTEXT: 'DockerTest1'
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail early if the seed archive is missing
+        run: |
+          if [ ! -s "$SEED_ARCHIVE" ]; then
+            echo "::error::Seed dump '$SEED_ARCHIVE' not found. Regenerate it with deploy/build-e2e-seed.sh."
+            exit 1
+          fi
+
+      - name: Set up .NET 6
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
+      - name: Build app image
+        run: DOCKER_BUILDKIT=1 docker build -f deploy/Dockerfile --build-arg UI_ENV=test -t dokimion:e2e .
+
+      - name: Start Mongo + restore the seed
+        run: |
+          docker network create dkci
+          docker run -d --name mongo --network dkci -p 27017:27017 mongo:7 --bind_ip_all
+          for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1 && break; sleep 2; done
+          docker exec -i mongo mongorestore --archive --gzip --drop --nsInclude 'dokimion.*' < "$SEED_ARCHIVE"
+
+      - name: Start Dokimion app
+        run: |
+          docker run -d --name app --network dkci -p ${APP_PORT}:80 \
+            -e MONGO_URI="mongodb://mongo:27017/" -e MONGO_DBNAME=dokimion \
+            -e AUTH_DOMAIN="localhost" -e QUACK_UI_URL="http://localhost:${APP_PORT}" \
+            -e AUTH_ADMIN_PASSWORD="${ADMIN_CIPHER}" \
+            dokimion:e2e
+          echo "waiting for app /healthz ..."
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${APP_PORT}/healthz" || true)
+            [ "$code" = "200" ] && { echo "app up"; break; }
+            sleep 3
+            [ "$i" -eq 30 ] && { echo "app never became healthy"; docker logs app; exit 1; }
+          done
+
+      - name: Run headless Selenium suite
+        run: |
+          dotnet test Dokimion_Tests/Dokimion_Tests.csproj \
+            --settings Dokimion_Tests/.runsettings \
+            --logger "trx;LogFileName=e2e.trx" \
+            --results-directory TestResults \
+            -- \
+            TestRunParameters.Parameter\(name=Headless,value=true\) \
+            TestRunParameters.Parameter\(name=Url,value=http://localhost:${APP_PORT}\) \
+            TestRunParameters.Parameter\(name=AdminPass,value=${ADMIN_PLAINTEXT}\)
+
+      - name: Collect app logs
+        if: always()
+        run: docker logs app > TestResults/app.log 2>&1 || true
+
+      - name: Upload results + screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            TestResults/**
+            Dokimion_Tests/**/*.png
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        run: docker rm -f app mongo >/dev/null 2>&1 || true; docker network rm dkci >/dev/null 2>&1 || true
