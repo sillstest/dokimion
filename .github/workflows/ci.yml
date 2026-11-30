@@ -1,0 +1,112 @@
+name: CI
+
+# Test + build for Dokimion.
+#  - test:  runs the non-ui reactor tests (what the image build skips with -DskipTests),
+#           against two MongoDB service containers on the ports the tests expect.
+#  - build: builds the app image and the custom mongo image to prove they still build.
+# Build is BUILD-ONLY (no registry push). Pushing to ECR is a follow-up that needs AWS OIDC
+# setup; see deploy/eks/push-image.sh and the CI plan.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # The tests connect to fixed ports: dal -> localhost:37027, services -> localhost:37017
+    # (see dal/services src/test/resources). Two separate Mongos keep the shared 'test' db isolated.
+    services:
+      mongo-dal:
+        image: mongo:7
+        ports:
+          - 37027:27017
+      mongo-svc:
+        image: mongo:7
+        ports:
+          - 37017:27017
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Wait for MongoDB (37027, 37017)
+        run: |
+          for p in 37027 37017; do
+            echo "waiting for mongo on :$p ..."
+            for i in $(seq 1 30); do
+              if (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null; then echo "  up"; break; fi
+              sleep 2
+              [ "$i" -eq 30 ] && { echo "ERROR: mongo on :$p never came up"; exit 1; }
+            done
+          done
+
+      - name: Run tests (non-ui reactor)
+        run: mvn -B -pl '!ui' test
+
+      - name: Upload Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: '**/target/surefire-reports/*.xml'
+          if-no-files-found: ignore
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # App image: node UI -> maven war -> JRE + nginx. UI_ENV=test = always-pass Turnstile keys
+      # (Cognito is the real gate). Build-only: validates the image without pushing.
+      - name: Build app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          build-args: |
+            UI_ENV=test
+          platforms: linux/amd64
+          push: false
+          tags: dokimion:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Custom mongo image: mongo:7 + baked mongod.conf (context = deploy/).
+      - name: Build mongo image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy
+          file: deploy/Dockerfile.mongo
+          platforms: linux/amd64
+          push: false
+          tags: dokimion-mongo:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # --- Follow-up: push to ECR (requires AWS OIDC role + ECR repos) ---
+  # Add a job like this, gated on `needs: [test, build]` and `if: github.ref == 'refs/heads/main'`:
+  #   permissions: { id-token: write, contents: read }
+  #   steps:
+  #     - uses: aws-actions/configure-aws-credentials@v4
+  #       with: { role-to-assume: ${{ vars.AWS_ROLE_ARN }}, aws-region: ${{ vars.AWS_REGION }} }
+  #     - uses: aws-actions/amazon-ecr-login@v2
+  #     - docker/build-push-action with push: true and tags: ${{ vars.ECR_REGISTRY }}/dokimion:latest
