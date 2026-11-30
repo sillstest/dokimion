@@ -163,7 +163,7 @@ ACM_CERT_ARN="${OUT_ACM_ARN:-<run acm step>}"
 COGNITO_USER_POOL_ARN="${OUT_POOL_ARN:-<run cognito step>}"
 COGNITO_APP_CLIENT_ID="${OUT_CLIENT_ID:-<run cognito step>}"
 COGNITO_DOMAIN_PREFIX="${COGNITO_DOMAIN_PREFIX}"
-# AUTH_ADMIN_PASSWORD_CIPHER — generate separately:  java aes-encrypt.java 'YourAdminPassword'
+# AUTH_ADMIN_PASSWORD_HASH — generate separately (repo root):  java api/src/main/java/com/testquack/api/security/AdminPasswordHash.java 'YourAdminPassword'
 ============================================================================
 Next: ./push-image.sh   (build + push the image to ECR), then ./apply.sh apply
 EOF

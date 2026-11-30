@@ -84,16 +84,12 @@ public class UserResource extends BaseResource<User> {
 
     @Override
     protected BaseService<User> getService() {
-System.out.println("UserResource::getService - service: " + service);
-System.out.flush();
         return service;
     }
 
     @GET
     @Path("/{login}")
     public User getUser(@PathParam("login") String login) {
-System.out.println("UserResource::getUser - login: " + login);
-System.out.flush();
 
         if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
             getService().getMongoUsername(),
@@ -101,8 +97,6 @@ System.out.flush();
             getService().getMongoDBName(),
             login) == false) {
 
-            System.out.println("UserResource::getUser : checkLoginId returned FALSE - did NOT find login");
-            System.out.flush();
 
             User user = null;
             return user;
@@ -115,13 +109,10 @@ System.out.flush();
     @POST
     @Path("/delete")
     public Response delete(@QueryParam("login") String login) {
-System.out.println("UserResource::delete - login: " + login);
-System.out.flush();
 
         User user = getUser(login);
 	try {
            boolean rc = service.delete(getSession(), null, user.getId());
-System.out.println("UserResource::delete - rc: " + rc);
 	   if (rc == true) {
               return Response.ok().build();
 	   } else {
@@ -137,9 +128,6 @@ System.out.println("UserResource::delete - rc: " + rc);
     public Response sendEmail(@QueryParam("login") String login,
                               @QueryParam("recaptcha") String recaptcha) {
 
-       System.out.println("UserResource::sendEmail - login: " + login);
-       System.out.println("UserResource::sendEmail - recaptcha: " + recaptcha);
-       System.out.flush();
 
        if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
             getService().getMongoUsername(),
@@ -147,8 +135,6 @@ System.out.println("UserResource::delete - rc: " + rc);
             getService().getMongoDBName(),
             login) == false) {
 
-            System.out.println("UserResource::getEmail: checkLoginId returned FALSE - did NOT find login");
-            System.out.flush();
 
             return Response.serverError().entity("sendEmail - APIValidation error").build();
        }
@@ -164,19 +150,13 @@ System.out.println("UserResource::delete - rc: " + rc);
 
        deltaTime = Duration.between(beginTime, Instant.now());
 
-       System.out.println("UserResource::sendEmail - deltaTime to get mongoClient: " + deltaTime);
-       System.out.flush();
 
        beginTime = Instant.now();
        String email = mongoDBInterface.getEmail(login);
        deltaTime = Duration.between(beginTime, Instant.now());
 
-       System.out.println("UserResource::sendEmail - deltaTime to getEmail: " + deltaTime);
-       System.out.flush();
 
 
-       System.out.println("Fetched mongodb emails");
-       System.out.flush();
 
        JSONObject jsonObj = new JSONObject();
        jsonObj.put("email", email);
@@ -188,33 +168,22 @@ System.out.println("UserResource::delete - rc: " + rc);
        Person person = mongoDBInterface.getPerson(login);
        deltaTime = Duration.between(beginTime, Instant.now());
 
-       System.out.println("UserResource::sendEmail - deltaTime to getPerson: " + deltaTime);
-       System.out.flush();
 
-       System.out.println("getPerson() -  " + person);
-       System.out.flush();
 
        beginTime = Instant.now();
        if (service.changeProfile(login, newPassword,
 			         "", "", "", "") == false) {
           System.out.println("UserResource::sendEmail - fail in service.changeProfile");
-          System.out.flush();
           return Response.serverError().entity("ChangeProfile Failed").build();
        }
 
        deltaTime = Duration.between(beginTime, Instant.now());
-       System.out.println("UserResource::sendEmail - deltaTime to changeProfile: " + deltaTime);
-       System.out.flush();
 
 
        beginTime = Instant.now();
        SendEmail.send(email, newPassword);
        deltaTime = Duration.between(beginTime, Instant.now());
-       System.out.println("UserResource::sendEmail - deltaTime to sendEmailAsync: " + deltaTime);
-       System.out.flush();
 
-       System.out.println("UserResource::sendEmail - forgot_password - DONE");
-       System.out.flush();
 
 
        return Response.ok().build();
@@ -226,11 +195,7 @@ System.out.println("UserResource::delete - rc: " + rc);
     public User createUser(User user){
 
         
-	System.out.println("UserResource::createUser - " + user);
-	System.out.flush();
 
-        System.out.println("UserResource::createUser: session - " + getSession());
-        System.out.flush();
 
         if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
             getService().getMongoUsername(),
@@ -238,8 +203,6 @@ System.out.println("UserResource::delete - rc: " + rc);
             getService().getMongoDBName(),
             user.getLogin()) == false) {
 
-            System.out.println("UserResource::createUser: checkLoginId returned FALSE - did NOT find login");
-            System.out.flush();
 
             User user1 = null;
             return user1;
@@ -258,8 +221,6 @@ System.out.println("UserResource::delete - rc: " + rc);
             getService().getMongoDBName(),
             user.getLogin()) == false) {
 
-            System.out.println("UserResource::updateUser: checkLoginId returned FALSE - did NOT find login");
-            System.out.flush();
 
             User user1 = null;
             return user1;
@@ -275,8 +236,6 @@ System.out.println("UserResource::delete - rc: " + rc);
         Collection<User> collUsers = getService().findFiltered(getSession(), null, initFilter(request));
 
         for (User user : collUsers) {
-           System.out.println("UserResource.findFiltered - user: " + user);
-           System.out.flush();
         }
 
         return collUsers;
@@ -303,37 +262,23 @@ System.out.println("UserResource::delete - rc: " + rc);
     public Session login(@QueryParam("login") String login,
                          @QueryParam("password") String password,
                          @QueryParam("recaptcha") String recaptcha) {
-System.out.println("UserResource::login - login: " + login);
-System.out.println("UserResource::login - password: " + password);
-System.out.println("UserResource::login - recaptcha: " + recaptcha);
-System.out.flush();
     Session session = authProvider.doAuth(request, response);
 
 	if (session == null) {
 	   System.out.println("UserResource::login - failed");
-	   System.out.flush();
 	   return null;
 	}
-System.out.println("session ok returned from doAuth");
-System.out.flush();
 
     if (sendVerifyRecaptchaMessage(recaptcha) == false) {
         return null;
     }
 
 
-System.out.println("UserResource::login - session: " + session);
-System.out.flush();
 
     Person person = session.getPerson();
 
     String thisRole = mongoDBInterface.getRole(login);
 
-    String mongopass = mongoDBInterface.getPassword(login);
-
-System.out.println("UserResource::login - role: " + thisRole);
-System.out.println("UserResource::login - mongo password: " + mongopass);
-System.out.flush();
 
     List<String> roles = new ArrayList<String>();
     roles.add(thisRole);
@@ -342,11 +287,8 @@ System.out.flush();
 
 	if (service.setLocked(session, true) == false) {
 	   System.out.println("UserResource::login - setLocked failed");
-	   System.out.flush();
 	}
 
-System.out.println("UserResource::login - end of setLocked call");
-System.out.flush();
         return session;
         //return authProvider.doAuth(request, response);
     }
@@ -380,17 +322,8 @@ System.out.flush();
     @Path("/change-profile")
     public Response changeProfile(ChangeProfileRequest changeProfileRequest){
 
-System.out.println("UserResource::changeProfile - newPassword: " + changeProfileRequest.getNewPassword());
-System.out.println("UserResource::changeProfile - login: " + changeProfileRequest.getLogin());
-System.out.println("UserResource::changeProfile - firstName: " + changeProfileRequest.getFirstName());
-System.out.println("UserResource::changeProfile - lastName: " + changeProfileRequest.getLastName());
-System.out.println("UserResource::changeProfile - email: " + changeProfileRequest.getEmail());
-System.out.println("UserResource::changeProfile - role: " + changeProfileRequest.getRole());
-System.out.flush();
 
-System.out.println("UserResource::changeProfile - oldpass, newpass: " + changeProfileRequest.getOldPassword() + ", " + changeProfileRequest.getNewPassword());
 
-System.out.flush();
 
        Session session = getSession();
        String login = changeProfileRequest.getLogin() == null ? getSession().getPerson().getLogin() : changeProfileRequest.getLogin();
@@ -403,12 +336,9 @@ System.out.flush();
 				 changeProfileRequest.getRole()
 			       ) == false) {
 System.out.println("UserResource::changeProfile - fail in service.changeProfile");
-System.out.flush();
           return Response.serverError().entity("ChangeProfile Failed").build();
        }
 
-System.out.println("UserResource::changeProfile - after service.changeProfile");
-System.out.flush();
 
        session.getPerson().setDefaultPassword(false);
        sessionProvider.replaceSession(session);
@@ -419,8 +349,6 @@ System.out.flush();
     @GET
     @Path("/change-profile-redirect")
     public RedirectResponse changeProfileRedirect(){
-System.out.println("UserResource::changeProfileRedirect");
-System.out.flush();
 
         return authProvider.redirectChangePasswordTo(request);
     }
@@ -432,32 +360,17 @@ System.out.flush();
 	Cookie sid = HttpUtils.findCookie(request, HttpUtils.SESSION_ID);
 
         if (sid == null) {
-System.out.println("UserResource::logout - sid: " + sid);
-System.out.flush();
 	        return null;
 	    }
 
         Session session = sessionProvider.getSessionById(sid.getValue());
 
-System.out.println("UserResource::logout - session: " + session);
-System.out.flush();
 
 	if (service.setLocked(session, false) == false) {
 	   System.out.println("UserResource::logout - setLocked false failed");
-	   System.out.flush();
 	}
 
-       String pass = mongoDBInterface.getPassword(session.getLogin());
-System.out.println("logout - before doLogout mongo pass: " + pass);
-System.out.flush();
-
         authProvider.doLogout(request, response);
-
-        pass = mongoDBInterface.getPassword(session.getLogin());
-System.out.println("logout - after doLogout mongo pass: " + pass);
-System.out.flush();
-System.out.println("UserResource::logout - after authProvider.doLogout call");
-System.out.flush();
 
         return Response.ok().build();
     }
@@ -478,10 +391,7 @@ System.out.flush();
     @Path("/users")
     public Set<String> getUsers(){
         Set<String> users = authProvider.getAllUsers(request);
-System.out.println("UserResource::getUsers");
 for (String user : users) {
-System.out.println("user: " + user);
-System.out.flush();
 }
         return users;
     }
@@ -522,9 +432,6 @@ System.out.flush();
             wr.close();
 
             int responseCode = con.getResponseCode();
-            System.out.println("\nSending 'POST' request to URL : " + url);
-            System.out.println("Post parameters : " + postParams);
-            System.out.println("Response Code : " + responseCode);
 
 	    if (responseCode != 200) {
 		System.out.println("Turnstile Verification Failed - HTTP " + responseCode);
@@ -541,7 +448,6 @@ System.out.flush();
                 }
             }
 
-            System.out.println("Turnstile response body : " + responseBody);
 
             JSONObject json = new JSONObject(responseBody.toString());
             boolean success = json.optBoolean("success", false);
@@ -551,7 +457,6 @@ System.out.flush();
                 return false;
             }
 
-	    System.out.println("Turnstile Verification Succeeded");
             return true;
 
         }catch(Exception e){

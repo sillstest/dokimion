@@ -13,7 +13,7 @@ stub.login=${STUB_LOGIN}
 auth.domain=${AUTH_DOMAIN}
 auth.session.ttl=${AUTH_SESSION_TTL}
 auth.admin.login=${AUTH_ADMIN_LOGIN}
-# NOTE: auth.admin.password is the AES-CIPHERTEXT of the admin password (see deploy/eks/aes-encrypt.java)
+# NOTE: auth.admin.password is a PBKDF2 hash of the admin password (see AdminPasswordHash.java)
 auth.admin.password=${AUTH_ADMIN_PASSWORD}
 auth.admin.logins=${AUTH_ADMIN_LOGINS}
 #Hazelcast

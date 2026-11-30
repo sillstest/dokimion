@@ -52,9 +52,6 @@ public class UserService extends BaseService<User> {
     }
 
     protected boolean userCanSave(Session session, String login) {
-System.out.println("UserService::userCanSave - login: " + login);
-System.out.println("UserService::userCanSave - session: " + session);
-System.out.flush();
 
         return isAdmin(session) || login.equals(session.getPerson().getLogin());
     }
@@ -67,21 +64,12 @@ System.out.flush();
     @Override
     protected boolean userCanDelete(Session session, String projectId, String id) {
 	User user = findOne(session, projectId, id);
-System.out.println("UserService::userCanDelete - user: " + user);
-System.out.flush();
-System.out.println("UserService::userCanDelete - projectId: " + projectId);
-System.out.println("UserService::userCanDelete - session: " + session);
-System.out.flush();
 
         if (user.isLocked()) {
-System.out.println("UserService::userCanDelete - user locked = true");
-System.out.flush();
            if (isAdmin(session) == false) {
               return false;
 	   }
         }
-System.out.println("UserService::userCanDelete - user locked = false");
-System.out.flush();
         return userCanSave(session, id);
     }
 
@@ -100,9 +88,6 @@ System.out.flush();
     @Override
     public User findOne(Session session, String projectId, String id) {
 
-System.out.println("UserService.findOne - projectId, id: " + projectId + "," + id);
-System.out.println("UserService.findOne - session: " + session);
-System.out.flush();
 
         //return cleanUserSesitiveData(super.findOne(session, projectId, id));
         User user = cleanUserSensitiveData(super.findOne(session, projectId, id));
@@ -145,8 +130,6 @@ System.out.flush();
 
     private User save(User entity) {
 
-System.out.println("UserService::save start - entity: " + entity);
-System.out.flush();
 
         FencedLock lock = hazelcastInstance.getCPSubsystem().getLock(entity.getClass() + entity.getId());
         try{
@@ -156,8 +139,6 @@ System.out.flush();
 	    lock.unlock();
 	}
 
-System.out.println("BaseService:: after save - entity: " + entity);
-System.out.flush();
 
         return entity;
     }
@@ -166,8 +147,6 @@ System.out.flush();
     public boolean changeProfile(String login, String newPassword,
 		                 String firstName, String lastName,
 				 String email,  String role) {
-System.out.println("UserService::changeProfile - login: " + login);
-System.out.flush();
        User user = findOne("", new Filter().withField("login", login));
        StringBuilder exceptionMessage = new StringBuilder("");
        if (PasswordValidation.validatePassword(newPassword, exceptionMessage)) {
@@ -188,15 +167,11 @@ System.out.flush();
 
           User newUser = save(user);
 
-System.out.println("UserService::changeProfile - after setPassword, newUser: " + newUser);
-System.out.println("UserService::changeProfile - after setPassword, encryptedpassword: " + encryptPassword(newPassword, newUser.getLogin()));
-System.out.flush();
 
           return true;
 
        } else {
           System.out.println("UserService::User password validation error");
-	  System.out.flush();
 	  return false;
        }
     }
@@ -204,8 +179,6 @@ System.out.flush();
     public boolean changeProfile(Session session, String login, String newPassword,
 		                 String firstName, String lastName,
 				 String email, String role) {
-System.out.println("UserService::changeProfile - session: " + session);
-System.out.flush();
         if (userCanSave(session, login)){
             User user = findOne(getCurrOrganizationId(session), new Filter().withField("login", login));
 	    StringBuilder exceptionMessage = new StringBuilder("");
@@ -226,13 +199,9 @@ System.out.flush();
 	      }
               save(session, null, user);
 
-System.out.println("UserService::changeProfile - after setPassword, session: " + session);
-System.out.println("UserService::changeProfile - after setPassword, encryptedpassword: " + encryptPassword(newPassword, user.getLogin()));
-System.out.flush();
               return true;
             } else {
                System.out.println("UserService::changeProfile - User password validation error");
-	       System.out.flush();
 	       return false;
 	    }
         } else {
@@ -255,13 +224,9 @@ System.out.flush();
     }
 
     public List<User> findAll() {
-System.out.println("UserService::findAll");
-System.out.flush();
 
         List<User> usersList = StreamSupport.stream(repository.findAll().spliterator(), false).collect(Collectors.toList());
         for (User user : usersList) {
-           System.out.println("UserService.findAll() - user: " + user);
-           System.out.flush();
         }
         return usersList;
         //return StreamSupport.stream(repository.findAll().spliterator(), false).collect(Collectors.toList());
@@ -278,29 +243,19 @@ System.out.flush();
 
     public boolean setLocked(Session session, boolean lockedValue) {
 
-System.out.println("UserService::setLocked - session: " + session);
-System.out.println("UserService::setLocked - lockedValue: " + lockedValue);
-System.out.flush();
 
        if (session == null) {
-	  System.out.println("UserService::setLocked - session null");
-	  System.out.flush();
           return false;
        }
 
        String userLogin = session.getPerson().getLogin();
        String userPassword = session.getPerson().getPassword();
-System.out.println("UserService::setLocked - userLogin: " + userLogin);
-System.out.println("UserService::setLocked - userPassword: " + userPassword);
-System.out.flush();
 
        //if (!session.isIsAdmin() && UserSecurity.isAdmin(userRepository, roleCapRepository, userLogin) == false) {
        if (!session.isIsAdmin()) {
 		       
           if (UserSecurity.isAdmin(userRepository, roleCapRepository, userLogin) == false) {
 
-System.out.println("UserService::setLocked - NOT an admin");
-System.out.flush();
              User user = findOne(session, null, userLogin);
              user.setLocked(lockedValue);
              user.setLogin(userLogin);
@@ -308,15 +263,9 @@ System.out.flush();
                 user.setPassword(userPassword);
 
              User updatedUser = save(session, null, user);
-System.out.println("setLocked - updatedUser: " + updatedUser);
-System.out.flush();
              if (updatedUser == null) {
-                System.out.println("UserService::setLocked - updatedUser = null");
-                System.out.flush();
                 return false;
              }
- System.out.println("setLocked - set lock end");
- System.out.flush();
              return true;
 
 	  } else

@@ -84,3 +84,7 @@ fabric.properties
 config/production/dokimion/quack.properties
 deploy/quack.properties
 deploy/quack.env
+
+# --- local build/backup debris ---
+ui/*.tgz
+yarn-error.log

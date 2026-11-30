@@ -4,6 +4,7 @@ import com.testquack.dal.aes;
 import com.testquack.beans.Filter;
 import com.testquack.beans.User;
 import com.testquack.services.UserService;
+import com.testquack.services.errors.EntityNotFoundException;
 import com.hazelcast.core.HazelcastInstanceNotActiveException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,8 @@ import javax.servlet.http.HttpServletResponse;
 import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 import java.time.Instant;
@@ -37,8 +40,14 @@ import static ru.greatbit.whoru.auth.utils.HttpUtils.TOKEN_KEY;
 @Service
 public class DbAuthProvider extends BaseDbAuthProvider {
 
+    // Legacy only: the built-in key the old auth.admin.password ciphertexts were made with.
+    // It is public in this repo, so that format is effectively plaintext -- see adminPasswordMatches.
+    private static final String LEGACY_AES_KEY = "al;jf;lda1_+_!!()!!!!";
+
     @Autowired
     private UserService userService;
+
+    private volatile boolean legacyAdminPasswordWarned;
 
     @Override
     protected Person getAdminPerson(String token) {
@@ -64,13 +73,9 @@ public class DbAuthProvider extends BaseDbAuthProvider {
             sendRedirect(request, response);
             return sessionProvider.getSessionById(sid.getValue());
         } catch (UnauthorizedException e){
-System.out.println("DbAuthProvider::authImpl - throw UnauthorizedException 1");
-System.out.flush();
             throw e;
         } catch (Exception e){
             logger.error("Can't authenticate user", e);
-System.out.println("DbAuthProvider::authImpl - throw UnauthorizedException 2");
-System.out.flush();
             throw new UnauthorizedException(e);
         }
     }
@@ -79,48 +84,30 @@ System.out.flush();
 
         final String login = request.getParameter(PARAM_LOGIN);
         final String password = request.getParameter(PARAM_PASSWORD);
-System.out.println("dbAuthByLoginPassword - login: " + login);
-System.out.println("dbAuthByLoginPassword - password: " + password);
-System.out.println("dbAuthByLoginPassword - this.adminPassword: " + this.adminPassword);
-System.out.flush();
+        if (isEmpty(login) || isEmpty(password)) {
+            throw new UnauthorizedException("Incorrect login or password");
+        }
 
         Person person;
-        final String secretKey = "al;jf;lda1_+_!!()!!!!";
-        String decryptedAdminPassword = aes.decrypt(this.adminPassword, secretKey) ;
-
-        if (login.equalsIgnoreCase(this.adminLogin) && getMd5(password, login).equals(getMd5(decryptedAdminPassword, this.adminLogin))) {
-System.out.println("dbAuthByLoginPassword - before call to getAdminPerson");
-System.out.flush();
+        if (login.equalsIgnoreCase(this.adminLogin) && adminPasswordMatches(password)) {
             person = getAdminPerson(login, password);
         } else {
-System.out.println("dbAuthByLoginPassword - before call to findPersonByLogin");
-System.out.flush();
             person = findPersonByLogin(login);
         }
 
-System.out.println("dbAuthByLoginPassword - person.login: " + person.getLogin());
-System.out.println("dbAuthByLoginPassword - person.isActive: " + person.isActive());
-System.out.println("dbAuthByLoginPassword - getMD5: " + StringUtils.getMd5String(password + login));
-System.out.flush();
         if (person!= null
                 && login.equals(person.getLogin())
                 && person.isActive()
 		&& StringUtils.getMd5String(password + login).equals(person.getPassword())) {
                 //&& getMd5(password, login).equals(person.getPassword())){
-System.out.println("dbAuthByLoginPassword - person not null");
-System.out.flush();
 
             return dbAuthAs(login, response, person);
         } else {
-System.out.println("DbAuthProvider::dbAuthByLoginPassword - throw UnauthorizedException");
-System.out.flush();
 		throw new UnauthorizedException("Incorrect login or password");
 	}
     }
 
     private Session dbAuthAs(String login, HttpServletResponse response, Person person) {
-System.out.println("dbAuthAs - entry");
-System.out.flush();
         if (person.getPasswordExpirationTime() > 0 && Instant.now().toEpochMilli() > person.getPasswordExpirationTime()){
             throw new UnauthorizedException(format("Temporary password has expired for user %s. Please contact administrator to set a new one.", person.getLogin()));
         }
@@ -130,23 +117,18 @@ System.out.flush();
            existedSession = sessionProvider.getSessionIfExists(session);
 	}
 	catch (HazelcastInstanceNotActiveException he) {
-           System.out.println("DbAuthProvider::dbAuthAs - hazelcast error: " + he);
-	   System.out.flush();
+           logger.warn("Hazelcast not active while looking up session; creating a new one: {}", he.toString());
 	   existedSession = null; // let a new session be created
 	}
 
         if (existedSession == null) {
             sessionProvider.addSession(session);
             response.addCookie(HttpUtils.createCookie(HttpUtils.SESSION_ID, session.getId(), authDomain, sessionTtl));
-System.out.println("dbAuthAs - new session created");
-System.out.flush();
             return session;
         }
         else
             response.addCookie(HttpUtils.createCookie(HttpUtils.SESSION_ID, existedSession.getId(), authDomain, sessionTtl));
 
-System.out.println("dbAuthAs - end");
-System.out.flush();
         return existedSession;
     }
 
@@ -155,15 +137,9 @@ System.out.flush();
     public Session doAuth(HttpServletRequest request, HttpServletResponse response){
         final String login = emptyIfNull(request.getParameter(PARAM_LOGIN));
         final String password = emptyIfNull(request.getParameter(PARAM_PASSWORD));
-System.out.println("DbAuthProvider::doAuth - login: " + login);
-System.out.flush();
-
-
-        final String secretKey = "al;jf;lda1_+_!!()!!!!";
-        String decryptedAdminPassword = aes.decrypt(adminPassword, secretKey) ;
 
         final String token = emptyIfNull(request.getHeader(TOKEN_KEY));
-        if ((login.equals(adminLogin) && password.equals(decryptedAdminPassword)) || token.equals(adminToken)){
+        if ((login.equals(adminLogin) && adminPasswordMatches(password)) || token.equals(adminToken)){
             Session adminSession = (Session) new Session().withIsAdmin(true).
                     withId(
                             isEmpty(token) ? UUID.randomUUID().toString() : token
@@ -186,16 +162,32 @@ System.out.flush();
 
     @Override
     protected Person getAdminPerson(String login, String password) {
-
-         final String secretKey = "al;jf;lda1_+_!!()!!!!";
-         String decryptedAdminPassword = aes.decrypt(adminPassword, secretKey) ;
-
-        if (!isEmpty(login) && !isEmpty(password) && login.equals(adminLogin) && password.equals(decryptedAdminPassword)){
+        if (!isEmpty(login) && login.equals(adminLogin) && adminPasswordMatches(password)){
             return new Person().withLogin(adminLogin).withFirstName("admin");
         }
-System.out.println("DbAuthProvider::getAdminPerson - throw UnauthorizedException");
-System.out.flush();
         throw new UnauthorizedException();
+    }
+
+    /**
+     * Checks an entered password against auth.admin.password, which is either a
+     * {@link AdminPasswordHash} ("pbkdf2-sha256:...") or, for configs not yet migrated, the legacy
+     * AES ciphertext under the key below. An empty auth.admin.password disables admin login.
+     */
+    private boolean adminPasswordMatches(String password) {
+        if (isEmpty(password) || isEmpty(adminPassword)) {
+            return false;
+        }
+        if (AdminPasswordHash.isHash(adminPassword)) {
+            return AdminPasswordHash.matches(password, adminPassword);
+        }
+        if (!legacyAdminPasswordWarned) {
+            legacyAdminPasswordWarned = true;
+            logger.warn("auth.admin.password is in the legacy reversible AES format. Replace it with the output of "
+                    + "'java AdminPasswordHash.java <password>' (api/src/main/java/com/testquack/api/security/).");
+        }
+        String decrypted = aes.decrypt(adminPassword, LEGACY_AES_KEY);
+        return decrypted != null && MessageDigest.isEqual(
+                decrypted.getBytes(StandardCharsets.UTF_8), password.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -203,21 +195,19 @@ System.out.flush();
         if (!isEmpty(token) && token.equals(adminToken)){
             return new Person().withLogin(adminLogin).withFirstName("admin");
         }
-System.out.println("DbAuthProvider::findPersonByApiToken - throw UnauthorizedException");
-System.out.flush();
         throw new UnauthorizedException();
     }
 
     @Override
     protected Person findPersonByLogin(String login) {
 
-        // This used to build the person, log it, then throw it away and repeat the whole
-        // lookup -- two identical Mongo queries per auth. Return the one we already have.
-        Person person = convertUser(userService.findOne(null, new Filter().withField("login", login)));
-        System.out.println("DbAuthProvider.findPersonByLogin - person: " + person);
-        System.out.flush();
-
-        return person;
+        // Unknown login is an ordinary failed sign-in: return null (-> 401) rather than letting
+        // EntityNotFoundException reach authImpl, which logs it as an ERROR with a stack trace.
+        try {
+            return convertUser(userService.findOne(null, new Filter().withField("login", login)));
+        } catch (EntityNotFoundException e) {
+            return null;
+        }
     }
 
     @Override

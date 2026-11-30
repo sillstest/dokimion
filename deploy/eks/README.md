@@ -18,10 +18,9 @@ Internet ──HTTPS──▶ ALB (ACM TLS + Cognito authN) ──▶ Service �
 | `../container/*` | entrypoint (renders `/etc/dokimion/quack.properties`), nginx.conf, template |
 | `00-namespace.yaml` | namespace `dokimion` |
 | `10-mongo.yaml` | gp3 StorageClass, standalone Mongo StatefulSet + headless Service + PVC + NetworkPolicy |
-| `20-dokimion-config.yaml` | ConfigMap (non-secret) + Secret stub (admin ciphertext) |
+| `20-dokimion-config.yaml` | ConfigMap (non-secret) + Secret (admin password hash) |
 | `30-dokimion.yaml` | Deployment (1 replica) + Service |
 | `40-ingress.yaml` | ALB Ingress (TLS + Cognito) |
-| `aes-encrypt.java` | produces the AES ciphertext for `auth.admin.password` |
 
 ## Prerequisites
 
@@ -33,22 +32,22 @@ Internet ──HTTPS──▶ ALB (ACM TLS + Cognito authN) ──▶ Service �
   your DNS) to point the hostname at the ALB.
 - A **Cognito** User Pool + hosted **domain** + **app client** whose allowed callback URL
   includes `https://<host>/oauth2/idpresponse` and sign-out URL `https://<host>`.
-- A machine with **Docker + network** to build/push, and **JDK 21** to run `aes-encrypt.java`.
+- A machine with **Docker + network** to build/push, and **JDK 21** to run `AdminPasswordHash.java`.
 
 ## Configuration — one file
 
 All the environment-specific values live in **`deploy.env`** (the only file you edit). The
 manifests carry `${VAR}` placeholders; **`apply.sh`** renders them with your values and applies
-them. `deploy.env` documents each value and how to get it. It holds a secret (the admin
-ciphertext), so don't commit a filled-in copy (`git update-index --skip-worktree deploy.env`, or
+them. `deploy.env` documents each value and how to get it. It holds the admin password
+hash, so don't commit a filled-in copy (`git update-index --skip-worktree deploy.env`, or
 move the secret to Secrets Manager — see Notes).
 
 ## Steps
 
 **1. Fill in `deploy.env`** — ECR image URI, hostname, ACM cert ARN, Cognito pool/client/domain,
-and the admin ciphertext. For that last one:
+and the admin password hash. For that last one (from the repo root):
 ```bash
-cd deploy/eks && java aes-encrypt.java 'YourAdminPassword'   # paste the output into AUTH_ADMIN_PASSWORD_CIPHER
+java api/src/main/java/com/testquack/api/security/AdminPasswordHash.java 'YourAdminPassword'   # paste into AUTH_ADMIN_PASSWORD_HASH, in single quotes
 ```
 
 **2. Build & push the image** to the ECR repo named in `deploy.env` (`ECR_IMAGE`):
@@ -136,5 +135,6 @@ lifecycle. The task as specified uses in-cluster Mongo, so that's the default ab
   a code change — and drop this dependency.)
 - **`AUTH_DOMAIN` must equal the public hostname** (the ALB/Cognito host) or the Dokimion session
   cookie won't stick — verified: a cookie scoped to one host is not sent to another.
-- Minor hardening note (pre-existing, not introduced here): `DbAuthProvider` `System.out.println`s
-  the login password and the AES key is hard-coded — worth cleaning up separately.
+- `auth.admin.password` takes a PBKDF2 hash (`pbkdf2-sha256:...`). The app still accepts the old
+  AES ciphertext so the VM configs keep working, but logs a warning: that key is public in this
+  repo, so the old format is effectively plaintext.

@@ -48,7 +48,7 @@ IMAGE="${IMAGE:-dokimion:verify}"
 MONGO_IMAGE="${MONGO_IMAGE:-dokimion-mongo:verify}"   # stock mongo:7 + baked mongod.conf
 PORT="${PORT:-8088}"
 HOST_FQDN="${DOKIMION_HOST:-s-dokimion3.psonet}"   # must match how you browse (session cookie domain)
-ADMIN_PLAINTEXT="${ADMIN_PLAINTEXT:-DockerTest1}"  # admin password; its AES ciphertext is computed below
+ADMIN_PLAINTEXT="${ADMIN_PLAINTEXT:-DockerTest1}"  # admin password; its PBKDF2 hash is computed below
 NET=dk-net; MONGO=dk-mongo; APP=dk-app; VOL="${MONGO_VOLUME:-dokimion-mongo-data}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -61,7 +61,7 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-cipher() { java "$ROOT/deploy/eks/aes-encrypt.java" "$ADMIN_PLAINTEXT"; }
+admin_hash() { java "$ROOT/api/src/main/java/com/testquack/api/security/AdminPasswordHash.java" "$ADMIN_PLAINTEXT"; }
 
 build_mongo() {
   docker image inspect "$MONGO_IMAGE" >/dev/null 2>&1 && return 0
@@ -83,7 +83,7 @@ start_app() {
   docker run -d --name "$APP" --network "$NET" -p "${PORT}:80" \
     -e MONGO_URI="mongodb://${MONGO}:27017/" -e MONGO_DBNAME=dokimion \
     -e AUTH_DOMAIN="$HOST_FQDN" -e QUACK_UI_URL="http://${HOST_FQDN}:${PORT}" \
-    -e AUTH_ADMIN_PASSWORD="$(cipher)" \
+    -e AUTH_ADMIN_PASSWORD="$(admin_hash)" \
     "$IMAGE" >/dev/null
 }
 

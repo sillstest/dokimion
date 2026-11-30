@@ -7,9 +7,10 @@
 # Mongo:  set MONGO_URI (plain connection string) — the preferred path; it bypasses the app's
 #         AES-encrypted mongo.password logic. Example:
 #           mongodb://mongo-0.mongo.dokimion.svc.cluster.local:27017/?replicaSet=rs0
-# Admin:  AUTH_ADMIN_PASSWORD must be the AES-CIPHERTEXT of the admin password (the app compares
-#         md5(entered) == md5(aes.decrypt(auth.admin.password))). Produce it with
-#         deploy/eks/aes-encrypt.java. Injecting plaintext makes admin login fail.
+# Admin:  AUTH_ADMIN_PASSWORD is a PBKDF2 hash of the admin password (pbkdf2-sha256:...), made with
+#           java api/src/main/java/com/testquack/api/security/AdminPasswordHash.java 'YourAdminPassword'
+#         Injecting plaintext makes admin login fail. (The legacy AES ciphertext still works but
+#         logs a warning -- its key is public, so it is no better than plaintext.)
 set -euo pipefail
 
 # ---- structural / non-secret defaults (override via env) -------------------
@@ -60,7 +61,7 @@ fi
 if [ -z "${MONGO_URI}" ] && [ -z "${MONGO_REPLICASET}" ]; then
   echo "ERROR: set MONGO_URI (preferred) or MONGO_REPLICASET" >&2; exit 1
 fi
-: "${AUTH_ADMIN_PASSWORD:?AUTH_ADMIN_PASSWORD is required (AES ciphertext — see deploy/eks/aes-encrypt.java)}"
+: "${AUTH_ADMIN_PASSWORD:?AUTH_ADMIN_PASSWORD is required (PBKDF2 hash — see AdminPasswordHash.java)}"
 
 export MONGO_URI MONGO_REPLICASET MONGO_DBNAME MONGO_USERNAME MONGO_PASSWORD \
   WHORU_AUTH_PROVIDER WHORU_SESSION_PROVIDER STUB_LOGIN AUTH_DOMAIN AUTH_SESSION_TTL \

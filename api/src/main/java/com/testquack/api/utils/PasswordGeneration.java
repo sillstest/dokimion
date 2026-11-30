@@ -50,8 +50,6 @@ public class PasswordGeneration {
       PasswordGenerator passwordGenerator = new PasswordGenerator();        
       String password = passwordGenerator.generatePassword(16, rules);
 
-      System.out.println("Password generated: " + password);
-      System.out.flush();
 
 
       return password;

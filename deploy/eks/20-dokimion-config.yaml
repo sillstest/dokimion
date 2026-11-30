@@ -25,8 +25,8 @@ data:
   QUACK_ORGS_ENABLED: "false"
   JAVA_OPTS: "-Xms512m -Xmx2g -XX:+UseG1GC -XX:MaxMetaspaceSize=512m"
 ---
-# STUB. auth.admin.password must be the AES-CIPHERTEXT of the admin password:
-#   java deploy/eks/aes-encrypt.java 'YourAdminPassword'   ->   paste the output below
+# auth.admin.password is a PBKDF2 hash of the admin password (from deploy.env, AUTH_ADMIN_PASSWORD_HASH):
+#   java api/src/main/java/com/testquack/api/security/AdminPasswordHash.java 'YourAdminPassword'
 apiVersion: v1
 kind: Secret
 metadata:
@@ -34,4 +34,4 @@ metadata:
   namespace: dokimion
 type: Opaque
 stringData:
-  AUTH_ADMIN_PASSWORD: "${AUTH_ADMIN_PASSWORD_CIPHER}"
+  AUTH_ADMIN_PASSWORD: "${AUTH_ADMIN_PASSWORD_HASH}"

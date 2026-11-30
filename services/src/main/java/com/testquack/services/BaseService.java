@@ -101,108 +101,69 @@ public abstract class BaseService<E extends Entity> {
     }
 
     public List<E> findFiltered(Session session, String projectId, Filter filter){
-System.out.println("BaseService:findFiltered - projectId: " + projectId);
-System.out.flush();
         return getRepository().find(getCurrOrganizationId(session), projectId, filter).stream().map(entity -> beforeReturn(session, projectId, entity)).collect(Collectors.toList());
     }
 
     public E findOneUnfiltered(Session session, String projectId, String id){
-System.out.println("BaseService:findOneUnfiltered - projectId, id: " + projectId + ", " + id);
-System.out.flush();
         E entity = getRepository().findOne(getCurrOrganizationId(session), projectId, id);
         if (entity == null){
             throw new EntityNotFoundException();
         }
-        System.out.println("BaseService:findOneUnfiltered -after getRepo, entity: " + entity);
-        System.out.flush();
 
         if (userCanRead(session, projectId, entity) == false) {
              throw new EntityAccessDeniedException(
                     format("User %s can't read entity %s", session.getPerson().getLogin(), id)
             );
         }
-System.out.println("BaseService:findOneUnfiltered - after userCanRead call, entity: " + entity);
-System.out.flush();
         return entity;
     }
 
     public E findOne(Session session, String projectId, String id){
-System.out.println("BaseService::findOne -id: " + id);
-System.out.flush();
         E entity = findOneUnfiltered(session, projectId, id);
 
-System.out.println("BaseService::findOne - entity: " + entity);
-System.out.flush();
 
         return entity;
     }
 
     public E save(Session user, String projectId, E entity){
-System.out.println("BaseService::save 1 - session, projectId: " + user + ", " + projectId);
-System.out.println("BaseService::save 1 - isAdmin: " + isAdmin(user));
-System.out.println("BaseService::save 1 - entity: " + entity);
-System.out.flush();
         if (!userCanSave(user, projectId, entity)) {
            throw new EntityAccessDeniedException(
                format("User %s can't save entity %s", user.getPerson().getLogin(), entity.getId()));
         } else if (entity instanceof User) {
           User userEntity = (User)entity;
-System.out.println("entity instanceof User");
-System.out.flush();
           if (isAdmin(user) == false) {
              if (user.getPerson().getLogin().equals(userEntity.getLogin())) {
               // permissions allowed to write (change) your own password
-System.out.println("Permissions allowed to change your own password");
-System.out.flush();
               }
            }
         }
-System.out.println("user CAN save 1: " + user);
-System.out.flush();
         return isEmpty(entity.getId()) ?
                 create(user, projectId, entity) :
                 update(user, projectId, entity, (origEnt, newEnt) -> newEnt);
     }
 
     public Collection<E> save(Session user, String projectId, Collection<E> entities){
-System.out.println("BaseService::save 2 - session: " + user);
-System.out.flush();
         if (userCanSave(user, projectId, entities) == false) {
-System.out.println("user CANNOT save: " + user);
-System.out.flush();
                throw new EntityAccessDeniedException(
                        format("User %s can't save entities %s",
                             user.getPerson().getLogin(),
                             entities.stream().map(obj -> obj == null ? "null" : obj.toString()).collect(joining(", ")))
                );
         }
-System.out.println("user CAN save: " + user);
-System.out.flush();
         return getRepository().save(getCurrOrganizationId(user), projectId, entities);
     }
 
 
     public boolean delete(Session session, String projectId, String id){
-System.out.println("BaseService:delete - projectId, id: " + projectId + ", " + id);
-System.out.flush();
         beforeDelete(session, projectId, id);
-System.out.println("BaseService:delete - after beforeDelete");
-System.out.flush();
         if (userCanDelete(session, projectId, id) == false) {
 	    System.out.println(format("User %s can't delete entity %s", session.getPerson().getLogin(), id));
-	    System.out.flush();
             throw new EntityAccessDeniedException(format("User %s can't delete entity %s",
                             session.getPerson().getLogin(), id));
         }
-System.out.println("BaseService:delete - after  userCanDelete");
-System.out.flush();
         E entity = findOne(session, projectId, id);
-System.out.println("BaseService:delete - after findOne");
-System.out.flush();
         getRepository().delete(getCurrOrganizationId(session), projectId, entity.getId());
         afterDelete(session, projectId, id);
-System.out.println("BaseService:delete - after afterDelete");
-System.out.flush();
 
         return true;
     }
@@ -221,9 +182,6 @@ System.out.flush();
 
     protected boolean userCanReadProject(Session session, String projectId){
 
-System.out.println("BaseService:userCanReadProject - session.person: " + session.getPerson());
-System.out.println("BaseService:userCanReadProject - projectId: " + projectId);
-System.out.flush();
 
        if (isAdmin(session) == false) {
           if (UserSecurity.allowUserReadRequest(
@@ -243,27 +201,16 @@ System.out.flush();
     protected boolean userCanUpdateProject(Session session, String projectId, 
                                            Collection<E> entities) {
 
-System.out.println("BaseService:userCanUpdateProject - session.person: " + session.getPerson());
-System.out.println("BaseService:userCanUpdateProject - projectId: " + projectId);
-System.out.flush();
 
        if (isAdmin(session) == false) {
-System.out.println("BaseService:userCanUpdateProject - not an admin user");
-System.out.flush();
           boolean rc = true;
           Iterator<E> it = entities.iterator();
           while (rc == true && it.hasNext()) {
              E entity = it.next();
-System.out.println("BaseService:userCanUpdateProject - ready to call userCanUpdateProject");
-System.out.flush();
              rc = userCanUpdateProject(session, projectId, entity);
           }
-System.out.println("BaseService:userCanUpdateProject - end of isadmin=false branch - rc: " + rc);
-System.out.flush();
           return rc;
        }  else {
-System.out.println("BaseService:userCanUpdateProject - admin user");
-System.out.flush();
           return true;
        }
 
@@ -273,18 +220,10 @@ System.out.flush();
     protected boolean userCanUpdateProject(Session session, String projectId, 
                                            E entity) {
 
-System.out.println("BaseService:userCanUpdateProject - session.person: " + session.getPerson());
-System.out.println("BaseService:userCanUpdateProject - projectId: " + projectId);
-System.out.println("BaseService:userCanUpdateProject - entity: " + entity);
-System.out.flush();
 
         if (isAdmin(session)) {
-System.out.println("BaseService:userCanUpdateProject - admin user");
-System.out.flush();
            return true;
         } else {
-System.out.println("userCanUpdateProject - not admin user"); 
-System.out.flush();
             if (UserSecurity.allowUserWriteRequest(
                 getCurrOrganizationId(session),
                 userRepository, roleCapRepository, projectId, 
@@ -296,57 +235,38 @@ System.out.flush();
                       return false;
 	           }
 
-                   System.out.println("userCanUpdateProject - entity is a Launch or Event");
-                   System.out.flush();
                    return true;
                 } else {
 		   return false;
 		}
             } else {
-		System.out.println("userCanUpdateProject - Unable to update project");
-		System.out.flush();
 		return true;
 	    }
         }   
 
     }
     protected boolean userCanAccessProjectCommon(Session session, String projectId){
-System.out.println("BaseService:userCanAccessProjectCommon - session.person: " + session.getPerson());
-System.out.println("BaseService:userCanAccessProjectCommon - session.isIsAdmin: " + session.isIsAdmin());
-System.out.flush();
 
         Organization organization = organizationRepository.findOne(null, null, getCurrOrganizationId(session));
-System.out.println("BaseService::userCanAccessProjectCommon - after findOne");
-System.out.flush();
 
         if (!isUserInOrganization(session, organization)){
             return false;
         }
-System.out.println("BaseService::userCanAccessProjectCommon - after isUserOrganization");
-System.out.flush();
 
         if (isUserOrganizationAdmin(session, organization)){
             return true;
         }
-System.out.println("BaseService::userCanAccessProjectCommon - after isUserOrganizationAdmin");
-System.out.flush();
 
         return true;
     }
     protected boolean userCanSave(Session session, String projectId, E entity){
-System.out.println("BaseService::userCanSave 1 - session: " + session);
-System.out.flush();
         return isAdmin(session)|| userCanUpdateProject(session, projectId, entity);
     }
     protected boolean userCanSave(Session session, String projectId, Collection<E> entities) {
-System.out.println("BaseService::userCanSave 2 - session, role: " + session);
-System.out.flush();
         return isAdmin(session) || userCanUpdateProject(session, projectId, 
                                    entities);
     }
     protected boolean userCanDelete(Session session, String projectId, String id){
-System.out.println("BaseService::userCanDelete - session, projectId, id: " + session + "," + projectId + ", " + id);
-System.out.flush();
 
         E entity = getRepository().findOne(getCurrOrganizationId(session), 
                    projectId, id);
@@ -404,25 +324,15 @@ System.out.flush();
     }
 
     protected E create(Session session, String projectId, E entity){
-System.out.println("BaseService::create - session: " + session);
-System.out.println("BaseService::create - projectId: " + projectId);
-System.out.println("BaseService::create - entity: " + entity);
-System.out.flush();
 
         beforeCreate(session, projectId, entity);
-System.out.println("BaseService::create - after beforeCreate call");
-System.out.flush();
 
         if (userCanCreate(session, projectId, entity) == false) {
             throw new EntityAccessDeniedException(getAccessDeniedMessage(session, entity, "CREATE"));
         }
 
 
-System.out.println("BaseService::create - after userCanCreate call");
-System.out.flush();
         entity = doSave(session, projectId, entity);
-System.out.println("BaseService::create - after doSave call - entity: " + entity);
-System.out.flush();
         afterCreate(session, projectId, entity);
         return entity;
     }
@@ -439,9 +349,6 @@ System.out.flush();
         try{
             lock.tryLock(lockTtl, TimeUnit.MINUTES);
             E existingEntity = findOneUnfiltered(session, projectId, entity.getId());
-System.out.println("BaseService::update - entity: " + entity);
-System.out.println("BaseService::update - existingEntity: " + existingEntity);
-System.out.flush();
             if (existingEntity != null) {
                 if (existingEntity.getLastModifiedTime() > entity.getLastModifiedTime()) {
                     throw new EntityValidationException("Entity has been changed previously. Changes will cause lost updates.");
@@ -458,17 +365,9 @@ System.out.flush();
     }
 
     private E doSave(Session session, String projectId, E entity){
-System.out.println("BaseService::doSave start - projectId: " + projectId);
-System.out.println("BaseService::doSave start - entity: " + entity);
-System.out.flush();
         beforeSave(session, projectId, entity);
-System.out.println("BaseService::doSave - after beforeSave call");
         if (validateEntity(entity) || (entity instanceof Event)) {
-System.out.println("BaseService::doSave after validateEntity");
-System.out.flush();
             E newTestCaseEntity = getRepository().save(getCurrOrganizationId(session), projectId, entity);
-System.out.println("BaseService::doSave after save - newTestCaseEntity: " + newTestCaseEntity);
-System.out.flush();
             afterSave(session, projectId, entity);
             return entity;
         } else throw new EntityValidationException(getAccessDeniedMessage(session, entity, "SAVE"));
@@ -485,24 +384,16 @@ System.out.flush();
     }
 
     public boolean delete(Session session, String projectId, Filter filter) {
-System.out.println("BaseService.delete - projectId: " + projectId);
-System.out.flush();
         List<E> entityList = findFiltered(session, projectId, filter);
 
-        System.out.println("BaseService.delete - after findFiltered call");
-        System.out.flush();
 
         if (userCanUpdateProject(session, projectId, entityList)) {
-System.out.println("BaseService.delete - after call of userCanUpdateProject");
-System.out.flush();
            findFiltered(session, projectId, filter).forEach(entity -> {
                   getRepository().delete(getCurrOrganizationId(session), projectId, 
                   entity.getId());
            });
 	   return false;
         }
-        System.out.println("BaseService.delete - end of method");
-        System.out.flush();
 
 	return true;
     }
