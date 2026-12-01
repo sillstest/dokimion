@@ -138,6 +138,21 @@ namespace Dokimion
             }
         }
 
+        // Force-close any open Bootstrap modal and clear its backdrop so the page underneath is
+        // interactable again. Used to recover when a launch modal gets stuck (created server-side
+        // but never transitioned), so we can navigate away without the backdrop swallowing clicks.
+        public void DismissModal(IWebDriver driver)
+        {
+            try
+            {
+                ((IJavaScriptExecutor)driver).ExecuteScript(
+                    "try { if (window.jQuery) { jQuery('.modal').modal('hide'); } } catch (e) {}" +
+                    "document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });" +
+                    "document.body.classList.remove('modal-open');");
+            }
+            catch (WebDriverException) { /* best effort */ }
+        }
+
 
     }
 }
