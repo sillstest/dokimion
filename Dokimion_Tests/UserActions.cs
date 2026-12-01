@@ -94,12 +94,13 @@ namespace Dokimion
         //Add current date and time to the screenshot file
         public string appendDateTimeToFileName(string methodName)
         {
+            // Build the path OS-agnostically (Path.Combine uses the platform separator). The old
+            // literal "..\..\..\" / "Screenshots\\" backslashes broke on Linux (DirectoryNotFound).
             string name = Directory.GetCurrentDirectory();
-            string screenPath = Path.GetFullPath(Path.Combine(name, @"..\..\..\", "Screenshots\\"));
-            var nameofFile = String.Concat(screenPath, methodName,
-                DateTime.Now.ToString("MMddyyyy_HHmmssfff"),
-                ".png");
-            return nameofFile;
+            string screenDir = Path.GetFullPath(Path.Combine(name, "..", "..", "..", "Screenshots"));
+            Directory.CreateDirectory(screenDir);   // ensure it exists on a fresh CI checkout
+            string fileName = methodName + DateTime.Now.ToString("MMddyyyy_HHmmssfff") + ".png";
+            return Path.Combine(screenDir, fileName);
         }
 
 
