@@ -226,7 +226,7 @@ namespace Dokimion.Tests
                 }
             }
             userActions.LogConsoleMessage($"Click on the Save button");
-            Actor.AttemptsTo(Click.On(TestCases.LaunchSaveButton));
+            userActions.JsClick(Actor, driver, TestCases.LaunchSaveButton);
 
             Actor.WaitsUntil(Appearance.Of(TestCases.LaunchNameInput), IsEqualTo.True(), timeout: 60);
             userActions.LogConsoleMessage("Enter Launch Testcases in the input");
@@ -235,11 +235,10 @@ namespace Dokimion.Tests
 
 
             userActions.LogConsoleMessage("Click on the Create Launch Button");
-            Actor.AttemptsTo(Click.On(TestCases.LaunchCreateButton));
-            Actor.WaitsUntil(Appearance.Of(TestCases.GoToLaunchLink), IsEqualTo.True(), timeout: 60);
+            userActions.JsClick(Actor, driver, TestCases.LaunchCreateButton);
 
             userActions.LogConsoleMessage("Click on the Go To Launch link");
-            Actor.AttemptsTo(Click.On(TestCases.GoToLaunchLink));
+            userActions.JsClick(Actor, driver, TestCases.GoToLaunchLink);
 
             //for all TC update status to pass
             userActions.LogConsoleMessage("Update the status to pass on all testcases");

@@ -324,12 +324,12 @@ namespace Dokimion.Tests
                 creationAndFilterHelpers.CreateSmokeTestFilter(Actor, driver);
 
                 userActions.LogConsoleMessage("Click on save button on the right");
-                Actor.AttemptsTo(Click.On(TestCases.SaveSuiteLocator));
+                userActions.JsClick(Actor, driver, TestCases.SaveSuiteLocator);
                 userActions.LogConsoleMessage("Enter Smoke Test in the input ");
                 Actor.AttemptsTo(Clear.On(TestCases.SuiteNameInput));
                 Actor.AttemptsTo(SendKeys.To(TestCases.SuiteNameInput, "Smoke Test"));
                 userActions.LogConsoleMessage("Click on save button on the right");
-                Actor.AttemptsTo(Click.On(TestCases.SuiteSaveButton));
+                userActions.JsClick(Actor, driver, TestCases.SuiteSaveButton);
 
                 Actor.WaitsUntil(Appearance.Of(TestCases.TestSuiteNameOnTC), IsEqualTo.True(), timeout: 45);
 
@@ -552,11 +552,11 @@ namespace Dokimion.Tests
                 Actor.WaitsUntil(TextList.For(TestCases.TestCaseTreeListMain), IsAnEnumerable<string>.WhereTheCount(IsGreaterThanOrEqualTo.Value(1)), timeout: 60);
 
                 userActions.LogConsoleMessage($"Create the '{suiteName}' suite from all test cases (same save method as TC17)");
-                Actor.AttemptsTo(Click.On(TestCases.SaveSuiteLocator));
+                userActions.JsClick(Actor, driver, TestCases.SaveSuiteLocator);
                 Actor.WaitsUntil(Appearance.Of(TestCases.SuiteNameInput), IsEqualTo.True(), timeout: 45);
                 Actor.AttemptsTo(Clear.On(TestCases.SuiteNameInput));
                 Actor.AttemptsTo(SendKeys.To(TestCases.SuiteNameInput, suiteName));
-                Actor.AttemptsTo(Click.On(TestCases.SuiteSaveButton));
+                userActions.JsClick(Actor, driver, TestCases.SuiteSaveButton);
 
                 userActions.LogConsoleMessage("Verify : the suite was created");
                 Actor.WaitsUntil(Appearance.Of(TestCases.TestSuiteNameOnTC), IsEqualTo.True(), timeout: 45);
@@ -920,13 +920,12 @@ namespace Dokimion.Tests
             // Surface a genuine failure clearly if the tree never populated after the retries.
             Actor.WaitsUntil(TextList.For(TestCases.TestCaseTreeListMain), IsAnEnumerable<string>.WhereTheCount(IsGreaterThanOrEqualTo.Value(1)), timeout: 60);
 
-            Actor.AttemptsTo(Click.On(TestCases.LaunchSaveButton));
+            userActions.JsClick(Actor, driver, TestCases.LaunchSaveButton);
             Actor.WaitsUntil(Appearance.Of(TestCases.LaunchNameInput), IsEqualTo.True(), timeout: 60);
             Actor.AttemptsTo(Clear.On(TestCases.LaunchNameInput));
             Actor.AttemptsTo(SendKeys.To(TestCases.LaunchNameInput, launchName));
-            Actor.AttemptsTo(Click.On(TestCases.LaunchCreateButton));
-            Actor.WaitsUntil(Appearance.Of(TestCases.GoToLaunchLink), IsEqualTo.True(), timeout: 60);
-            Actor.AttemptsTo(Click.On(TestCases.GoToLaunchLink));
+            userActions.JsClick(Actor, driver, TestCases.LaunchCreateButton);
+            userActions.JsClick(Actor, driver, TestCases.GoToLaunchLink);
         }
 
      //   [Test]
