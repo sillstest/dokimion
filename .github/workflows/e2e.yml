@@ -69,14 +69,16 @@ jobs:
 
       - name: Run headless Selenium suite
         run: |
+          URL="http://localhost:${APP_PORT}"
+          # vstest requires the quoted form: TestRunParameters.Parameter(name="X", value="Y")
           dotnet test Dokimion_Tests/Dokimion_Tests.csproj \
             --settings Dokimion_Tests/.runsettings \
             --logger "trx;LogFileName=e2e.trx" \
             --results-directory TestResults \
             -- \
-            TestRunParameters.Parameter\(name=Headless,value=true\) \
-            TestRunParameters.Parameter\(name=Url,value=http://localhost:${APP_PORT}\) \
-            TestRunParameters.Parameter\(name=AdminPass,value=${ADMIN_PLAINTEXT}\)
+            "TestRunParameters.Parameter(name=\"Headless\", value=\"true\")" \
+            "TestRunParameters.Parameter(name=\"Url\", value=\"$URL\")" \
+            "TestRunParameters.Parameter(name=\"AdminPass\", value=\"$ADMIN_PLAINTEXT\")"
 
       - name: Collect app logs
         if: always()
