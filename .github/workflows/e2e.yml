@@ -43,7 +43,19 @@ jobs:
           dotnet-version: '6.0.x'
 
       - name: Build app image
-        run: DOCKER_BUILDKIT=1 docker build -f deploy/Dockerfile --build-arg UI_ENV=test -t dokimion:e2e .
+        # Maven Central rate-limits GitHub's shared runner IPs (HTTP 429). Retry with a delay so a
+        # transient 429 doesn't fail the whole run.
+        run: |
+          for attempt in 1 2 3; do
+            echo "::group::docker build (attempt $attempt)"
+            if DOCKER_BUILDKIT=1 docker build -f deploy/Dockerfile --build-arg UI_ENV=test -t dokimion:e2e . ; then
+              echo "::endgroup::"; exit 0
+            fi
+            echo "::endgroup::"
+            echo "Build attempt $attempt failed (often a transient Maven Central 429); retrying in 45s..."
+            sleep 45
+          done
+          echo "Build failed after 3 attempts."; exit 1
 
       - name: Start Mongo + restore the seed
         run: |
