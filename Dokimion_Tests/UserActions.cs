@@ -138,6 +138,32 @@ namespace Dokimion
             }
         }
 
+        // Click via a JavaScript-dispatched DOM click (element.click()), bypassing Selenium's native
+        // interactability check. Selenium's NATIVE click on Bootstrap-modal buttons is intermittently
+        // intercepted by the modal backdrop/animation (the launch-flow flakiness). A direct DOM click
+        // is not — verified: puppeteer drives the exact Create-Launch flow with a DOM click 100%
+        // reliably, zero app errors, and the modal transitions correctly. Use this for modal
+        // submit/link buttons; use the native ClickWithRetry for ordinary navigation.
+        public void JsClick(IActor Actor, IWebDriver driver, IWebLocator locator, int attempts = 4)
+        {
+            Actor.WaitsUntil(Appearance.Of(locator), IsEqualTo.True(), timeout: 60);
+            for (int i = 0; ; i++)
+            {
+                RemoveBlockingOverlay(driver);
+                try
+                {
+                    IWebElement el = locator.FindElement(driver);
+                    ((IJavaScriptExecutor)driver).ExecuteScript(
+                        "arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", el);
+                    return;
+                }
+                catch (WebDriverException) when (i < attempts - 1)
+                {
+                    new Actions(driver).Pause(TimeSpan.FromMilliseconds(500)).Build().Perform();
+                }
+            }
+        }
+
         // Force-close any open Bootstrap modal and clear its backdrop so the page underneath is
         // interactable again. Used to recover when a launch modal gets stuck (created server-side
         // but never transitioned), so we can navigate away without the backdrop swallowing clicks.

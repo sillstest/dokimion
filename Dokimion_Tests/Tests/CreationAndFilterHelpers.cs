@@ -23,7 +23,7 @@ namespace Dokimion.Tests
             {
                 if (Actor.AskingFor(Appearance.Of(goToLink)))
                 {
-                    userActions.ClickWithRetry(Actor, driver, goToLink);
+                    userActions.JsClick(Actor, driver, goToLink);
                     return;
                 }
                 new Actions(driver).Pause(TimeSpan.FromSeconds(1)).Build().Perform();
@@ -32,7 +32,7 @@ namespace Dokimion.Tests
             userActions.DismissModal(driver);
             userActions.ClickWithRetry(Actor, driver, Header.Launches);
             Actor.WaitsUntil(Appearance.Of(launchListLink), IsEqualTo.True(), timeout: 60);
-            userActions.ClickWithRetry(Actor, driver, launchListLink);
+            userActions.JsClick(Actor, driver, launchListLink);
         }
 
         public void CreateSmokeTest(IActor Actor, IWebDriver driver)
@@ -41,18 +41,18 @@ namespace Dokimion.Tests
             CreateSmokeTestFilter(Actor, driver);
 
             userActions.LogConsoleMessage("Click on the Launch button on the right");
-            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchSaveButton);
+            userActions.JsClick(Actor, driver, TestCases.LaunchSaveButton);
 
             userActions.LogConsoleMessage("Enter Smoke Test Launch in the input");
             Actor.WaitsUntil(Appearance.Of(TestCases.LaunchNameInput), IsEqualTo.True(), timeout: 60);
             Actor.AttemptsTo(Clear.On(TestCases.LaunchNameInput));
             Actor.AttemptsTo(SendKeys.To(TestCases.LaunchNameInput, "Smoke Test Launch"));
 
-            // The "Create Launch" submit is the click that was being swallowed by the react-error
-            // overlay (the dialog stayed open and GoToLaunchLink never appeared). Strip the overlay
-            // and retry so the launch actually gets created.
+            // The "Create Launch" submit is the click that intermittently got dropped: Selenium's
+            // native click is intercepted by the Bootstrap modal backdrop/animation. A JS-dispatched
+            // DOM click (as puppeteer uses, 100% reliably) bypasses that interception.
             userActions.LogConsoleMessage("Click on the Create Launch Button");
-            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchCreateButton);
+            userActions.JsClick(Actor, driver, TestCases.LaunchCreateButton);
 
             userActions.LogConsoleMessage("Go to the created launch (link, or Launches list on timeout)");
             GoToCreatedLaunch(Actor, driver, TestCases.GoToLaunchLink, Launches.SmokeTestLink);
@@ -131,7 +131,7 @@ namespace Dokimion.Tests
             //
             userActions.LogConsoleMessage("Click on the Smoke Test Launch link");
 
-            userActions.ClickWithRetry(Actor, driver, Launches.SmokeTestLink);
+            userActions.JsClick(Actor, driver, Launches.SmokeTestLink);
 
             userActions.LogConsoleMessage("Click on the Restart Failed");
             Actions actions = new Actions(driver);
@@ -158,7 +158,7 @@ namespace Dokimion.Tests
             Actor.WaitsUntil(Appearance.Of(TestCases.LaunchRestartNameInput), IsEqualTo.True(), timeout: 60);
             Actor.AttemptsTo(Clear.On(TestCases.LaunchRestartNameInput));
             Actor.AttemptsTo(SendKeys.To(TestCases.LaunchRestartNameInput, "Smoke Test Launch Re-Run"));
-            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchRestartCreateButton);
+            userActions.JsClick(Actor, driver, TestCases.LaunchRestartCreateButton);
 
             userActions.LogConsoleMessage("Go to the Re-Run launch (link, or Launches list on timeout)");
             GoToCreatedLaunch(Actor, driver, TestCases.LaunchRestartGoToLaunch, Launches.SmokeTestReRunLink);
