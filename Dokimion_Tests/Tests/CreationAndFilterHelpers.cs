@@ -17,19 +17,22 @@ namespace Dokimion.Tests
             CreateSmokeTestFilter(Actor, driver);
 
             userActions.LogConsoleMessage("Click on the Launch button on the right");
-            Actor.AttemptsTo(Click.On(TestCases.LaunchSaveButton));
+            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchSaveButton);
 
             userActions.LogConsoleMessage("Enter Smoke Test Launch in the input");
             Actor.WaitsUntil(Appearance.Of(TestCases.LaunchNameInput), IsEqualTo.True(), timeout: 60);
             Actor.AttemptsTo(Clear.On(TestCases.LaunchNameInput));
             Actor.AttemptsTo(SendKeys.To(TestCases.LaunchNameInput, "Smoke Test Launch"));
 
+            // The "Create Launch" submit is the click that was being swallowed by the react-error
+            // overlay (the dialog stayed open and GoToLaunchLink never appeared). Strip the overlay
+            // and retry so the launch actually gets created.
             userActions.LogConsoleMessage("Click on the Create Launch Button");
-            Actor.AttemptsTo(Click.On(TestCases.LaunchCreateButton));
+            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchCreateButton);
 
             userActions.LogConsoleMessage("Click on the Go To Launch link");
             Actor.WaitsUntil(Appearance.Of(TestCases.GoToLaunchLink), IsEqualTo.True(), timeout: 60);
-            Actor.AttemptsTo(Click.On(TestCases.GoToLaunchLink));
+            userActions.ClickWithRetry(Actor, driver, TestCases.GoToLaunchLink);
 
 
             Actor.WaitsUntil(TextList.For(TestCases.TestCaseTreeListMain), IsAnEnumerable<string>.WhereTheCount(IsEqualTo.Value(4)), timeout: 60);
@@ -105,7 +108,7 @@ namespace Dokimion.Tests
             //
             userActions.LogConsoleMessage("Click on the Smoke Test Launch link");
 
-            Actor.AttemptsTo(Click.On(Launches.SmokeTestLink));
+            userActions.ClickWithRetry(Actor, driver, Launches.SmokeTestLink);
 
             userActions.LogConsoleMessage("Click on the Restart Failed");
             Actions actions = new Actions(driver);
@@ -132,12 +135,12 @@ namespace Dokimion.Tests
             Actor.WaitsUntil(Appearance.Of(TestCases.LaunchRestartNameInput), IsEqualTo.True(), timeout: 60);
             Actor.AttemptsTo(Clear.On(TestCases.LaunchRestartNameInput));
             Actor.AttemptsTo(SendKeys.To(TestCases.LaunchRestartNameInput, "Smoke Test Launch Re-Run"));
-            Actor.AttemptsTo(Click.On(TestCases.LaunchRestartCreateButton));
+            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchRestartCreateButton);
 
             userActions.LogConsoleMessage("Click on the Go To Launch on Restart");
 
-
-            Actor.AttemptsTo(Click.On(TestCases.LaunchRestartGoToLaunch));
+            Actor.WaitsUntil(Appearance.Of(TestCases.LaunchRestartGoToLaunch), IsEqualTo.True(), timeout: 60);
+            userActions.ClickWithRetry(Actor, driver, TestCases.LaunchRestartGoToLaunch);
             //Actor.WaitsUntil(Appearance.Of(TestCases.LaunchRestartModal), IsEqualTo.True(), timeout: 60);
 
             //userActions.LogConsoleMessage("Click on the Close button Restart");

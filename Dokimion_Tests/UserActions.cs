@@ -1,6 +1,9 @@
 ﻿using NUnit.Framework.Interfaces;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Chrome;
+using OpenQA.Selenium.Interactions;
+using Boa.Constrictor.Screenplay;
+using Boa.Constrictor.Selenium;
 
 namespace Dokimion
 {
@@ -101,6 +104,38 @@ namespace Dokimion
             Directory.CreateDirectory(screenDir);   // ensure it exists on a fresh CI checkout
             string fileName = methodName + DateTime.Now.ToString("MMddyyyy_HHmmssfff") + ".png";
             return Path.Combine(screenDir, fileName);
+        }
+
+        // react-error-overlay's full-viewport "Uncaught runtime errors" iframe (triggered by an
+        // unrelated JS error, e.g. TinyMCE's help plugin failing to fetch its i18n snippet) sits
+        // fixed on top of the app and swallows every click underneath, so a click silently no-ops
+        // and the next wait times out. It's the only fixed-position iframe react-scripts appends as
+        // a direct child of <body>; TinyMCE's own iframes are nested in its editor, never there.
+        public void RemoveBlockingOverlay(IWebDriver driver)
+        {
+            try
+            {
+                ((IJavaScriptExecutor)driver).ExecuteScript(
+                    "Array.from(document.body.children).forEach(function (el) {" +
+                    "  if (el.tagName === 'IFRAME' && getComputedStyle(el).position === 'fixed') el.remove();" +
+                    "});");
+            }
+            catch (WebDriverException) { /* best effort; ignore if the page/JS isn't ready */ }
+        }
+
+        // Click that survives a transient overlay or re-render: strip any blocking overlay first,
+        // then click, retrying on WebDriver exceptions (click-intercepted / not-interactable / stale).
+        public void ClickWithRetry(IActor Actor, IWebDriver driver, IWebLocator locator, int attempts = 4)
+        {
+            for (int i = 0; ; i++)
+            {
+                RemoveBlockingOverlay(driver);
+                try { Actor.AttemptsTo(Click.On(locator)); return; }
+                catch (WebDriverException) when (i < attempts - 1)
+                {
+                    new Actions(driver).Pause(TimeSpan.FromMilliseconds(500)).Build().Perform();
+                }
+            }
         }
 
 
