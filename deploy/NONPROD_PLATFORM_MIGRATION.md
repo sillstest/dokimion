@@ -292,6 +292,50 @@ spec:
 
 ---
 
+# Part 4 — SSO sign-in (app-side, after go-live)
+
+**Recommended:** a new Dokimion login provider that trusts the load balancer, so a user who has
+signed in at Cognito is logged straight into Dokimion with no second password prompt. Without this,
+Part 1's `addProtectedApp` still gives *two* logins (Cognito at the ALB, then Dokimion's own form) —
+Option A. This part turns that into real SSO. It is independent of the deploy and can land after
+go-live; the platform needs nothing extra once the Cognito sign-in is in place.
+
+**How it works:** after the SSO sign-in, the ALB adds a signed JWT to every forwarded request,
+`x-amzn-oidc-data`, carrying the user's email. The provider verifies that token and starts the
+session from it.
+
+**The code (all anchors verified in this repo):**
+- Dokimion selects its provider from `whoru.auth.provider` (every live config = `DbAuthProvider`;
+  here it is `WHORU_AUTH_PROVIDER` in the ConfigMap). Point it at a small subclass of
+  `com.testquack.api.security.DbAuthProvider`.
+- Override `DbAuthProvider.authImpl(HttpServletRequest, HttpServletResponse)` (`DbAuthProvider.java:58`):
+  if a valid `x-amzn-oidc-data` header is present, resolve the Dokimion user by the `email` field
+  (`beans/src/main/xsd/user.xsd`) and start the session via the existing `dbAuthAs(...)` path
+  (the same call the password branch uses, `DbAuthProvider.java:~103`); otherwise fall back to
+  `super.authImpl(...)` (admin/password).
+- **Keeps** Dokimion's existing users, roles and permissions unchanged.
+
+**Must-haves:**
+- **Verify the token**: check the JWT signature *and* that it was issued by our ALB (fetch the signer
+  public key from the `x-amzn-oidc-data` header's `kid` via the regional ALB key endpoint; validate).
+  Never trust the header as presented — it is client-spoofable if unverified.
+- **Unknown SSO user** (valid token, no Dokimion account): decide to either turn them away or
+  auto-create with a default role. Pick one explicitly.
+- **Keep the admin password login** as an emergency fallback (the `super.authImpl` branch does this).
+- **UI:** a small change so the login form is not shown when SSO is in effect.
+- **Side benefit:** Dokimion stores user passwords as `MD5(password + login)` (`DbAuthProvider.java:101`),
+  which is weak; under SSO those stored passwords stop mattering.
+
+**Why not the existing Cognito provider** (`OrgCognitoAuthProvider` → whoru 1.9 `CognitoAuthProvider`):
+it runs its *own* Cognito login (needs fixed AWS access keys), fails when Cognito omits first/last-name
+claims (SSO-dependent on SAML attribute mapping), and ignores Dokimion's stored users/roles (user lists
+come back empty unless multi-org mode is on). Adapting it is more work than the subclass above —
+so `QUACK_MULTI_ORG_MODE=false` stays, and the Cognito provider is **not** used.
+
+**Owner / timing:** Bob, app-side; after go-live. Until it lands, Option A (two logins) is the interim.
+
+---
+
 # Testing & E2E gating
 
 **The Selenium suite is a CI gate, not a nonprod deploy step.** Automated E2E and this deploy are two
@@ -333,3 +377,7 @@ Cognito bypass (or an in-cluster URL that skips the ALB) plus seeding the fixtur
 - Account id for the ECR image reference in `deployment.yaml` (fill after `cdk deploy`).
 - Data seeding: the cluster Mongo starts empty; use `deploy/migrate-data.sh` (dump → `kubectl exec`
   restore) once the pod is up, same as before.
+- **SSO provider (Part 4), to decide before building it:** (a) policy for a valid-token user with no
+  Dokimion account — reject vs. auto-create-with-default-role; (b) the ALB public-key/issuer the token
+  verifier trusts (regional ALB signing endpoint for `us-east-2`); (c) whether go-live ships with
+  Option A (two logins) and Part 4 follows, or Part 4 blocks go-live.
