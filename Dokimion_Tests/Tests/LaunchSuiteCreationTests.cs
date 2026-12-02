@@ -346,9 +346,9 @@ namespace Dokimion.Tests
                 Assert.That(Filtered_TestCase.Count, Is.EqualTo(4));
 
                 string locator1 = "//li[contains(@data-id,'TestCase')]//i[contains(@class,'gj-icon')]";
-                driver.FindElement(By.XPath(locator1)).Click();
+                userActions.ClickDismissingModal(driver, By.XPath(locator1));
                 string locator2 = "//li[contains(@data-id,'Launch')]//i[contains(@class,'gj-icon')]";
-                driver.FindElement(By.XPath(locator2)).Click();
+                userActions.ClickDismissingModal(driver, By.XPath(locator2));
                 //
                 userActions.LogConsoleMessage("Verify : Authentication is present ");
 
@@ -356,7 +356,7 @@ namespace Dokimion.Tests
                 Assert.That(Authentication_Priority, Is.EqualTo("Authentication"));
 
                 string locator3 = "//li[contains(@data-id,'Projects')]//i[contains(@class,'gj-icon')]";
-                driver.FindElement(By.XPath(locator3)).Click();
+                userActions.ClickDismissingModal(driver, By.XPath(locator3));
 
                 Actor.WaitsUntil(Appearance.Of(TestCases.HeaderProjectListGroupTC), IsEqualTo.True(), timeout: 60);
 
@@ -364,7 +364,7 @@ namespace Dokimion.Tests
 
 
                 string locator4 = $"(//li[contains(@data-id,'Authentication')]//i[contains(@class,'gj-icon')])[1]";
-                driver.FindElement(By.XPath(locator4)).Click();
+                userActions.ClickDismissingModal(driver, By.XPath(locator4));
                 userActions.LogConsoleMessage("Verify : Validate login TC is present ");
 
                 string validateLogin = Actor.AskingFor(Text.Of(TestCases.ValidateLoginGroupTC));

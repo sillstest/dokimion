@@ -181,10 +181,42 @@ namespace Dokimion
             {
                 ((IJavaScriptExecutor)driver).ExecuteScript(
                     "try { if (window.jQuery) { jQuery('.modal').modal('hide'); } } catch (e) {}" +
+                    // This app's modals are React-Bootstrap, not jQuery-driven, so the .modal('hide')
+                    // above is a no-op (no window.jQuery). The element that intercepts clicks is the
+                    // .modal.show node itself at display:block (e.g. #suite-modal), NOT the backdrop.
+                    // Force-hide the modal element directly so it stops swallowing clicks underneath.
+                    "document.querySelectorAll('.modal').forEach(function (m) {" +
+                    "  m.classList.remove('show');" +
+                    "  m.style.display = 'none';" +
+                    "  m.setAttribute('aria-hidden', 'true');" +
+                    "});" +
                     "document.querySelectorAll('.modal-backdrop').forEach(function (b) { b.remove(); });" +
-                    "document.body.classList.remove('modal-open');");
+                    "document.body.classList.remove('modal-open');" +
+                    "document.body.style.removeProperty('padding-right');" +
+                    "document.body.style.removeProperty('overflow');");
             }
             catch (WebDriverException) { /* best effort */ }
+        }
+
+        // Native-click an element, but if a lingering Bootstrap modal intercepts the click, force the
+        // modal closed and retry. Use for gijgo tree-expander icons: they must receive a REAL click
+        // to drive the tree (a JS element.click() doesn't expand it the same way), yet can be blocked
+        // by a modal that stayed open after a JS-clicked Save (see DismissModal / TC17).
+        public void ClickDismissingModal(IWebDriver driver, By by, int attempts = 4)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { driver.FindElement(by).Click(); return; }
+                catch (ElementClickInterceptedException) when (i < attempts - 1)
+                {
+                    DismissModal(driver);
+                    new Actions(driver).Pause(TimeSpan.FromMilliseconds(300)).Build().Perform();
+                }
+                catch (StaleElementReferenceException) when (i < attempts - 1)
+                {
+                    new Actions(driver).Pause(TimeSpan.FromMilliseconds(300)).Build().Perform();
+                }
+            }
         }
 
 
