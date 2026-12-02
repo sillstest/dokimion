@@ -45,7 +45,7 @@
 set -euo pipefail
 
 IMAGE="${IMAGE:-dokimion:verify}"
-MONGO_IMAGE="${MONGO_IMAGE:-dokimion-mongo:verify}"   # stock mongo:7 + baked mongod.conf
+MONGO_IMAGE="${MONGO_IMAGE:-mongo:7}"   # stock image; mongod.conf is bind-mounted (see start_mongo)
 PORT="${PORT:-8088}"
 HOST_FQDN="${DOKIMION_HOST:-s-dokimion3.psonet}"   # must match how you browse (session cookie domain)
 ADMIN_PLAINTEXT="${ADMIN_PLAINTEXT:-DockerTest1}"  # admin password; its PBKDF2 hash is computed below
@@ -63,19 +63,17 @@ fi
 
 admin_hash() { java "$ROOT/api/src/main/java/com/testquack/api/security/AdminPasswordHash.java" "$ADMIN_PLAINTEXT"; }
 
-build_mongo() {
-  docker image inspect "$MONGO_IMAGE" >/dev/null 2>&1 && return 0
-  DOCKER_BUILDKIT=1 docker build -f "$ROOT/deploy/Dockerfile.mongo" -t "$MONGO_IMAGE" "$ROOT/deploy"
-}
-# mongod.conf is baked into $MONGO_IMAGE (its CMD runs `mongod --config /etc/mongod.conf`),
-# so no config bind-mount is needed — only the data volume.
+# Stock mongo:7, configured by bind-mounting deploy/mongod.conf (the single source of truth, also
+# fed to the k8s ConfigMap) read-only at /etc/mongod.conf and running `mongod --config`. The stock
+# image's entrypoint prepends `mongod` when the first arg is a flag, so `--config …` runs mongod.
 # /data/configdb is an inherited VOLUME from the mongo image (config-server dir, unused for a
 # standalone mongod). Back it with a tmpfs so Docker creates no throwaway anonymous host volume.
 start_mongo() {
   docker run -d --name "$MONGO" --network "$NET" \
     -v "${VOL}:/data/db" \
+    -v "$ROOT/deploy/mongod.conf:/etc/mongod.conf:ro" \
     --tmpfs /data/configdb \
-    "$MONGO_IMAGE" >/dev/null
+    "$MONGO_IMAGE" --config /etc/mongod.conf >/dev/null
 }
 # The entrypoint renders /etc/dokimion/quack.properties from the baked template using these env
 # vars at startup. No host config file is mounted; no secrets are baked into the image.
@@ -92,7 +90,7 @@ case "${1:-status}" in
     docker rm -f "$APP" "$MONGO" >/dev/null 2>&1 || true
     docker network rm "$NET" >/dev/null 2>&1 || true
     docker network create "$NET" >/dev/null
-    build_mongo; start_mongo; start_app
+    start_mongo; start_app
     echo "started.  URL: http://${HOST_FQDN}:${PORT}   login: admin / ${ADMIN_PLAINTEXT}"
     echo "(jetty ready in ~15-20s — check with: $0 status)"
     ;;
@@ -101,8 +99,8 @@ case "${1:-status}" in
     echo "restarted (db preserved).  URL: http://${HOST_FQDN}:${PORT}"
     ;;
   rebuild)
+    # Only the app image is built; mongo is the stock image (mongod.conf is bind-mounted, not baked).
     DOCKER_BUILDKIT=1 docker build -f "$ROOT/deploy/Dockerfile" -t "$IMAGE" "$ROOT"
-    DOCKER_BUILDKIT=1 docker build -f "$ROOT/deploy/Dockerfile.mongo" -t "$MONGO_IMAGE" "$ROOT/deploy"
     exec "$0" up
     ;;
   down)

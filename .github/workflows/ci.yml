@@ -3,7 +3,7 @@ name: CI
 # Test + build for Dokimion.
 #  - test:  runs the non-ui reactor tests (what the image build skips with -DskipTests),
 #           against two MongoDB service containers on the ports the tests expect.
-#  - build: builds the app image and the custom mongo image to prove they still build.
+#  - build: builds the app image to prove it still builds (Mongo is the stock mongo:7 image).
 # Build is BUILD-ONLY (no registry push). Pushing to ECR is a follow-up that needs AWS OIDC
 # setup; see deploy/eks/push-image.sh and the CI plan.
 
@@ -90,17 +90,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Custom mongo image: mongo:7 + baked mongod.conf (context = deploy/).
-      - name: Build mongo image
-        uses: docker/build-push-action@v6
-        with:
-          context: deploy
-          file: deploy/Dockerfile.mongo
-          platforms: linux/amd64
-          push: false
-          tags: dokimion-mongo:ci-${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # No mongo image to build: Mongo runs the stock public mongo:7, configured by deploy/mongod.conf
+      # (bind-mounted locally / a ConfigMap on EKS), so there is nothing custom to validate here.
 
   # --- Follow-up: push to ECR (requires AWS OIDC role + ECR repos) ---
   # Add a job like this, gated on `needs: [test, build]` and `if: github.ref == 'refs/heads/main'`:

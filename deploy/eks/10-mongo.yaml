@@ -46,7 +46,8 @@ spec:
         fsGroup: 999                   # mongodb uid/gid in the official image
       containers:
         - name: mongo
-          image: ${MONGO_IMAGE}          # custom image: mongo:7 + baked /etc/mongod.conf (its CMD runs --config)
+          image: mongo:7                 # stock image; mongod.conf comes from the mongo-config ConfigMap
+          args: ["--config", "/etc/mongod.conf"]
           ports:
             - { name: mongo, containerPort: 27017 }
           volumeMounts:
@@ -54,6 +55,8 @@ spec:
             # /data/configdb is an inherited VOLUME from the mongo image (config-server dir, unused
             # for a standalone mongod). Back it with an ephemeral emptyDir so it leaves no PVC/state.
             - { name: configdb, mountPath: /data/configdb }
+            # mongod.conf, from the mongo-config ConfigMap (apply.sh builds it from deploy/mongod.conf).
+            - { name: mongo-config, mountPath: /etc/mongod.conf, subPath: mongod.conf, readOnly: true }
           readinessProbe:
             exec: { command: ["bash","-c","mongosh --quiet --eval 'db.adminCommand({ping:1})'"] }
             initialDelaySeconds: 10
@@ -64,6 +67,8 @@ spec:
       volumes:
         - name: configdb
           emptyDir: {}
+        - name: mongo-config
+          configMap: { name: mongo-config }
   volumeClaimTemplates:
     - metadata:
         name: data
