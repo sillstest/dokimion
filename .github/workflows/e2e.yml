@@ -30,6 +30,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Print the exact commit this run checked out. "Re-run jobs" on an old run replays that run's
+      # ORIGINAL commit, so a just-pushed fix may be absent even though main is ahead; this makes the
+      # running SHA unmistakable. To pick up a new commit, use "Run workflow" (not "Re-run jobs").
+      - name: Show checked-out commit
+        run: |
+          echo "::notice::Running commit $(git rev-parse --short HEAD) - $(git log -1 --pretty=%s)"
+          git log -1 --pretty='%H %s'
+
       - name: Fail early if the seed archive is missing
         run: |
           if [ ! -s "$SEED_ARCHIVE" ]; then
