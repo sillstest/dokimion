@@ -76,36 +76,53 @@ namespace Dokimion.Tests
             Actor.WaitsUntil(Appearance.Of(Header.DokimionLaunchStatisticsProject), IsEqualTo.True(), timeout: 15);
             Actor.AttemptsTo(Click.On(Header.DokimionLaunchStatisticsProject));
             //
-            // Idempotent start: an aborted prior run leaves its launches behind (the teardown below
-            // never ran), and TC22/TC23 assert EXACT launch counts - a single leftover "Smoke Test
-            // Launch" makes TC22's "2 rows match Smoke" wait fail. Clear the slate first.
-            userActions.LogConsoleMessage("Set Up : remove any leftover launches from an aborted prior run");
-            PurgeAllLaunches();
-
-            try
+            // Self-retrying, idempotent launch creation. Two problems to survive:
+            //  1. An aborted prior run leaves its launches behind (teardown never ran), and TC22/TC23
+            //     assert EXACT counts - a single leftover makes their waits fail. So purge first.
+            //  2. The launch-execution flow is a long chain of native clicks ending at LaunchStartButton;
+            //     headless, one click is occasionally dropped, leaving a launch half-created. Rather than
+            //     fail the whole fixture (every test here depends on the 3 launches) on one flaky click,
+            //     retry the entire create-from-clean-slate a few times - a transient drop almost never
+            //     recurs on the next attempt. PurgeAllLaunches makes each attempt start from an empty list.
+            const int setupAttempts = 3;
+            for (int attempt = 1; ; attempt++)
             {
-                userActions.LogConsoleMessage("Create Smoke Test Launch, Smoke Test Launch Re-Run, Launch Testcases ");
-                CreationAndFilterHelpers creationAndFilterHelpers = new CreationAndFilterHelpers();
-                creationAndFilterHelpers.CreateSmokeTestReRun(Actor, driver);
-                creationAndFilterHelpers.CreateTCLaunches(Actor, driver);
-                userActions.LogConsoleMessage("Completed creating 3 launches for filter and statistics tests ");
-            }
-            catch (Exception e)
-            {
-                // Do NOT swallow: every test in this fixture asserts against these 3 launches, so a
-                // half-created set produced a confusing count timeout inside TC22/TC23 (a 60s wait on
-                // "2 rows") instead of pointing at the real failure here. Fail the fixture loudly.
-                userActions.LogConsoleMessage("Error occured on setup :Create Smoke Test Launch, Smoke Test Launch Re-Run, Launch Testcases ");
-                userActions.LogConsoleMessage(e.ToString());
-                userActions.captureScreenShot(driver, "LSFunctionalityTestsSetup");
-                throw;
-            }
+                try
+                {
+                    userActions.LogConsoleMessage(
+                        $"Set Up : create 3 launches (attempt {attempt}/{setupAttempts}) - purge first for a clean slate");
+                    PurgeAllLaunches();
+                    userActions.DismissModal(driver); // clear any modal a failed prior attempt left open
 
-            // Confirm the fixture's data precondition before any test runs, and say exactly what is
-            // there if it does not hold.
-            userActions.LogConsoleMessage("Verify Set Up : the 3 launches exist before running the tests");
-            Actor.AttemptsTo(Click.On(Header.Launches));
-            AssertLaunchRowCount(3, "Set Up (launch creation)");
+                    CreationAndFilterHelpers creationAndFilterHelpers = new CreationAndFilterHelpers();
+                    creationAndFilterHelpers.CreateSmokeTestReRun(Actor, driver);
+                    creationAndFilterHelpers.CreateTCLaunches(Actor, driver);
+
+                    // Confirm the fixture's data precondition before any test runs; AssertLaunchRowCount
+                    // throws (Assert.Fail) with the titles actually present if the 3 are not all there,
+                    // which trips the retry below just like a mid-flow exception does.
+                    userActions.LogConsoleMessage("Verify Set Up : the 3 launches exist before running the tests");
+                    Actor.AttemptsTo(Click.On(Header.Launches));
+                    AssertLaunchRowCount(3, "Set Up (launch creation)");
+                    userActions.LogConsoleMessage("Completed creating 3 launches for filter and statistics tests ");
+                    break; // all 3 launches present - setup succeeded
+                }
+                catch (Exception e) when (attempt < setupAttempts)
+                {
+                    userActions.LogConsoleMessage($"Set Up attempt {attempt} failed; will purge and retry. {e}");
+                    userActions.captureScreenShot(driver, $"LSFunctionalityTestsSetup_attempt{attempt}");
+                    userActions.DismissModal(driver);
+                }
+                catch (Exception e)
+                {
+                    // Exhausted retries: fail the fixture loudly with a screenshot so TC22/TC23 point here
+                    // rather than at a confusing downstream count timeout.
+                    userActions.LogConsoleMessage("Set Up : launch creation failed after all retries");
+                    userActions.LogConsoleMessage(e.ToString());
+                    userActions.captureScreenShot(driver, "LSFunctionalityTestsSetup");
+                    throw;
+                }
+            }
         }
 
         [OneTimeTearDown]

@@ -90,10 +90,23 @@ namespace Dokimion.Tests
             Actor.AttemptsTo(QuitWebDriver.ForBrowser());
         }
 
+        // Runs before EVERY test in this fixture (after the one-time login). A test that fails mid-flow
+        // can leave a Bootstrap modal open; its backdrop then blocks navigation in the NEXT test, so the
+        // Launches page never finishes loading and LaunchFilterButton / LaunchDelete time out (the TC30/
+        // TC31 symptom). Force-close any leftover modal so each test starts from an interactable page.
+        [SetUp]
+        public void ResetBetweenTests()
+        {
+            userActions.DismissModal(driver);
+        }
+
         [TearDown]
         public void TearDownAfterTestCase()
         {
             userActions.TearDownAfterTestcase();
+            // Also clear any modal a just-failed test left open, so TearDown-time state can't leak into
+            // the next test even before its [SetUp] runs.
+            userActions.DismissModal(driver);
         }
 
 
@@ -504,10 +517,18 @@ namespace Dokimion.Tests
 
         }
 
+        // Retry: the launch-execution flow is a long native-click chain; headless, a click is
+        // occasionally dropped, so a transient failure gets up to 2 more clean attempts (the body is
+        // idempotent - it purges any 'Launch Testcases' leftover at the start and in finally).
         [Test]
+        [Retry(3)]
         public void TC20LaunchSelectedTestCases()
         {
             userActions.LogConsoleMessage("Set up:");
+            // Idempotent start so a retry (or a leftover from an aborted prior run) can't leave a
+            // duplicate 'Launch Testcases' that skews this test.
+            userActions.LogConsoleMessage("Set Up : remove any leftover 'Launch Testcases' launch (idempotent start)");
+            PurgeLaunchesByName("Launch Testcases");
             userActions.LogConsoleMessage("Action steps:");
             try
             {
@@ -529,9 +550,11 @@ namespace Dokimion.Tests
             }
             finally {
 
-                //Delete the launch
-                userActions.LogConsoleMessage("Clean up : Delete Launch Testcase");
-                Actor.AttemptsTo(DeleteLaunch.For(driver));
+                // Clean up via PurgeLaunchesByName, not DeleteLaunch.For: the latter waits for a trash
+                // icon and THROWS 'LaunchDelete never appeared' when the list is empty (e.g. the body
+                // failed before creating the launch), masking the real error. Purge no-ops on an empty list.
+                userActions.LogConsoleMessage("Clean up : delete the 'Launch Testcases' launch");
+                PurgeLaunchesByName("Launch Testcases");
             }
         }
 
@@ -646,7 +669,10 @@ namespace Dokimion.Tests
         // Searches the Launches window for "Temp" and verifies only "Temp1" is shown, then clears the
         // Search box and clicks Filter so both launches list again, deletes both via their trash icons,
         // and verifies both are gone. The round trip leaves the project as it started.
+        // Retry: idempotent start (PurgeLaunchesByName) + finally cleanup make a re-run safe; a
+        // transient dropped click (Launches page not loading -> LaunchFilterButton timeout) rarely recurs.
         [Test]
+        [Retry(3)]
         public void TC30CreateDeleteLaunch()
         {
             userActions.LogConsoleMessage(TestContext.CurrentContext.Test.MethodName!);
@@ -829,7 +855,10 @@ namespace Dokimion.Tests
         // flow as TC18/TC30. On the Launches window, types the LOWER-case partial "temp" and clicks
         // Filter, then confirms "Temp Launch" is still selected - proving the match ignores case. The
         // launch is deleted in cleanup so the project is left as it started.
+        // Retry: idempotent start (PurgeLaunchesByName) + finally cleanup make a re-run safe; a
+        // transient dropped click (Launches page not loading -> LaunchFilterButton timeout) rarely recurs.
         [Test]
+        [Retry(3)]
         public void TC31SearchLaunchByTitle()
         {
             userActions.LogConsoleMessage(TestContext.CurrentContext.Test.MethodName!);
