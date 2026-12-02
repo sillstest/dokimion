@@ -332,6 +332,10 @@ namespace Dokimion.Tests
                 userActions.JsClick(Actor, driver, TestCases.SuiteSaveButton);
 
                 Actor.WaitsUntil(Appearance.Of(TestCases.TestSuiteNameOnTC), IsEqualTo.True(), timeout: 45);
+                // The suite is created (heading shows), but the suite-modal lingers open after a
+                // JS-clicked Save and its backdrop intercepts the native tree-icon clicks below
+                // (ElementClickInterceptedException on <i class="gj-icon plus">). Force-close it.
+                userActions.DismissModal(driver);
 
                 userActions.LogConsoleMessage("Verify : There are 4 test cases after filter");
 
@@ -560,6 +564,8 @@ namespace Dokimion.Tests
 
                 userActions.LogConsoleMessage("Verify : the suite was created");
                 Actor.WaitsUntil(Appearance.Of(TestCases.TestSuiteNameOnTC), IsEqualTo.True(), timeout: 45);
+                // Force-close the lingering suite-modal so its backdrop doesn't intercept later clicks.
+                userActions.DismissModal(driver);
                 created = true;
 
                 userActions.LogConsoleMessage($"Verify : '{suiteName}' is listed in the Suites window");
