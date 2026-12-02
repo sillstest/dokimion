@@ -153,8 +153,16 @@ namespace Dokimion
                 try
                 {
                     IWebElement el = locator.FindElement(driver);
+                    // element.click() exists on HTMLElement but NOT on SVG elements (e.g. the
+                    // save-suite icon, //svg[@data-icon='save']) -> "click is not a function". Fall
+                    // back to a bubbling MouseEvent, which React's delegated onClick handles and which
+                    // works on any element.
                     ((IJavaScriptExecutor)driver).ExecuteScript(
-                        "arguments[0].scrollIntoView({block:'center'}); arguments[0].click();", el);
+                        "var el = arguments[0];" +
+                        "try { el.scrollIntoView({block:'center'}); } catch (e) {}" +
+                        "if (typeof el.click === 'function') { el.click(); }" +
+                        "else { el.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, view:window})); }",
+                        el);
                     return;
                 }
                 catch (WebDriverException) when (i < attempts - 1)
