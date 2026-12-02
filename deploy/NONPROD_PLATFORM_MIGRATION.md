@@ -1,0 +1,335 @@
+# Deploying Dokimion on the paranext/k8s-platform nonprod cluster
+
+**Status:** proposal. **Model:** `ptreg-dev` (the Paratext Registry dev workload) — it is the closest
+existing app: Mongo StatefulSet + ECR image + Secrets Manager + VirtualService + Cognito at the shared ALB.
+
+This replaces the standalone **ALB-Ingress** model in `deploy/eks/` (`40-ingress.yaml`, `apply.sh`,
+`deploy.env`, `provision-aws.sh`). On this cluster, routing and auth are owned by the platform: Istio
+VirtualServices behind a shared `main-gateway`/ALB, Cognito via `addProtectedApp`, and GitOps via
+Argo CD reading manifests from the **k8s-platform** repo. The LB controller here only has
+`TargetGroupBinding` permissions (`lib/nonprod/alb.ts:151`) and Argo CD projects block workloads from
+creating routing resources — so an Ingress cannot work.
+
+## Fixed values (from k8s-platform)
+| | |
+|---|---|
+| cluster id | `z0804-06` |
+| region | `us-east-2` |
+| hosted zone | `nonprod.aws.paratext.org` (`HOSTED_ZONE_NAME`, `lib/nonprod/index.ts:49`) |
+| app host | **`dokimion-dev.nonprod.aws.paratext.org`** (covered by the existing cert + allowed hosts) |
+| namespace | **`dokimion-dev`** |
+| node affinity (required on every pod) | `node.kubernetes.io/role In [workload]` |
+| storage class | platform `gp3` (no custom StorageClass) |
+| network policy | enforced in nonprod (`lib/nonprod/vpc-cni.ts:33`) — keep ours |
+
+## Two repos
+- **k8s-platform** (CDK + Argo CD manifests) — the bulk of the work; this is where the deploy actually lives.
+- **dokimion** — mostly *removing* `deploy/eks/` plumbing; keep the app image build + a GitHub Actions
+  job that pushes to the new ECR. The live K8s manifests move to k8s-platform.
+
+---
+
+# Part 1 — k8s-platform: CDK (AWS resources)
+
+New stack dir `lib/nonprod/workloads/dokimion-dev/`, copied from `ptreg-dev/`.
+
+### `lib/nonprod/workloads/dokimion-dev/ecr.ts`
+Copy of `ptreg-dev/ecr.ts`, changing:
+- `repositoryName: "dokimion"`
+- role name `github-actions-dokimion-ecr-push`
+- OIDC trust `sub` → the Dokimion repo + branch. The repo is `github.com/sillstest/dokimion` (not moved
+  orgs), so the plain form works: `repo:sillstest/dokimion:ref:refs/heads/main`.
+  (ptreg used the immutable `owner@id/repo@id` form only because it moved from ubsicap. If you prefer
+  immutable here too: `gh api repos/sillstest/dokimion/actions/oidc/customization/sub`.)
+- Keep `imageScanOnPush`, the lifecycle rules, `grantProdPull`, `grantPullPush`, `ecr:GetAuthorizationToken`.
+
+### `lib/nonprod/workloads/dokimion-dev/secrets.ts`
+Copy of `ptreg-dev/secrets.ts` but **one** secret with **one** key — the only real secret is the admin
+password hash:
+```ts
+const NAMESPACE = "dokimion-dev";
+const WORKLOAD = "dokimion";
+this.dokimionSecrets = new secretsmanager.Secret(this, `${props.clusterId}-${NAMESPACE}-${WORKLOAD}`, {
+  secretName: `/k8s-platform/${props.clusterId}/${NAMESPACE}/${WORKLOAD}`,
+  description: "Secrets for Dokimion (dev)",
+  secretObjectValue: {
+    // AES ciphertext of the admin password (see deploy/eks/aes-encrypt.java). NOT plaintext.
+    AUTH_ADMIN_PASSWORD: cdk.SecretValue.unsafePlainText("PLACEHOLDER"),
+  },
+});
+this.dokimionSecrets.grantRead(props.dokimionRole);
+```
+(Heed ptreg's warning: never edit `secretObjectValue` after deploy — the real value is set by hand in
+Secrets Manager; a redeploy would overwrite it with PLACEHOLDER within ~2 min.)
+
+### `lib/nonprod/workloads/dokimion-dev/index.ts`
+Copy `ptreg-dev/index.ts`, drop S3, keep ECR + Secrets:
+```ts
+export class DokimionDevStack extends cdk.NestedStack {
+  public readonly ecr: DokimionEcr;
+  public readonly secrets: DokimionSecrets;
+  constructor(scope, id, props: DokimionDevStackProps) {
+    super(scope, id, props);
+    const dokimionRole = props.irsaRoles["dokimion-dev/dokimion"];
+    if (!dokimionRole) throw new Error("Missing IRSA role for dokimion-dev. Add it to catalog.yaml.");
+    this.ecr = new DokimionEcr(this, "Ecr", { githubOidcProvider: props.githubOidcProvider });
+    this.secrets = new DokimionSecrets(this, "Secrets", { clusterId: props.clusterId, dokimionRole });
+  }
+}
+```
+
+### `workloads/nonprod/catalog.yaml` (adds IRSA + plain SA)
+```yaml
+dokimion-dev:
+  dokimion:
+    description: Dokimion test-management app (dev environment)
+  mongodb:
+    description: MongoDB for Dokimion (dev environment)
+    irsa: false
+```
+This generates the IRSA role keyed `dokimion-dev/dokimion` (read access to the secret) and a plain
+ServiceAccount for mongo (no AWS access needed).
+
+### `lib/nonprod/index.ts` — two additions
+1. Instantiate the stack next to `PtregDevStack` (~line 180, inside the `clusterConfigs` loop):
+```ts
+new DokimionDevStack(this, `Workloads-dokimion-dev-${config.id}`, {
+  clusterId: config.id,
+  irsaRoles: irsaStack.roles,
+  githubOidcProvider: githubOidc.provider,
+});
+```
+2. Cognito on the shared ALB, next to `addArgocdAuth` (~line 385):
+```ts
+cognitoAuth.addProtectedApp("dokimion", {
+  hostHeader: `dokimion-dev.${HOSTED_ZONE_NAME}`,
+  httpsListener: albStack.httpsListener,
+  targetGroup: albStack.istioTargetGroup,
+  hostedZone: dnsStack.hostedZone,
+  priority: 14, // pick a free listener-rule priority (argocd=12, kubectl=…); verify no clash
+});
+```
+This creates the Cognito app client, the callback URL, the ALB auth rule, and the DNS CNAME for the host.
+
+---
+
+# Part 2 — k8s-platform: Argo CD manifests (`workloads/nonprod/dokimion-dev/manifests/`)
+
+Four manifests (+ the shared-dir entries), mirroring `ptreg-dev/manifests/`.
+
+### `secret-provider-class.yaml`
+```yaml
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata: { name: dokimion-dev-secrets, namespace: dokimion-dev }
+spec:
+  provider: aws
+  parameters:
+    region: us-east-2
+    objects: |
+      - objectName: "/k8s-platform/z0804-06/dokimion-dev/dokimion"
+        objectType: "secretsmanager"
+        jmesPath:
+          - { path: AUTH_ADMIN_PASSWORD, objectAlias: AUTH_ADMIN_PASSWORD }
+  secretObjects:
+    - secretName: dokimion-dev-secrets
+      type: Opaque
+      data:
+        - { objectName: AUTH_ADMIN_PASSWORD, key: AUTH_ADMIN_PASSWORD }
+```
+
+### `config.yaml` (ConfigMap — non-secret env; replaces `20-dokimion-config.yaml`'s ConfigMap)
+Keys map 1:1 to what `deploy/container/docker-entrypoint.sh` renders into `quack.properties`:
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: dokimion-dev-config, namespace: dokimion-dev }
+data:
+  MONGO_URI: "mongodb://mongo.dokimion-dev.svc.cluster.local:27017/"   # standalone, no replicaSet
+  MONGO_DBNAME: "dokimion"
+  AUTH_DOMAIN: "dokimion-dev.nonprod.aws.paratext.org"                 # session-cookie host
+  QUACK_UI_URL: "https://dokimion-dev.nonprod.aws.paratext.org"
+  AUTH_ADMIN_LOGIN: "admin"
+  QUACK_TURNSTILE_SECRET: "1x0000000000000000000000000000000AA"        # always-pass; Cognito is the gate
+  WHORU_SESSION_PROVIDER: "ru.greatbit.whoru.auth.providers.HazelcastSessionProvider"
+  QUACK_MULTI_ORG_MODE: "false"
+  QUACK_ORGS_ENABLED: "false"
+  JAVA_OPTS: "-Xms512m -Xmx2g -XX:+UseG1GC -XX:MaxMetaspaceSize=512m"
+```
+
+### `mongodb.yaml` (stock `mongo:7`, STANDALONE — simpler than ptreg, which needs a replica set for oplog)
+```yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: mongo, namespace: dokimion-dev, labels: { app: mongo } }
+spec:
+  replicas: 1
+  serviceName: mongo-headless
+  selector: { matchLabels: { app: mongo } }
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Retain, whenScaled: Retain }   # ptreg pattern
+  template:
+    metadata: { labels: { app: mongo } }
+    spec:
+      serviceAccountName: mongodb
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: node.kubernetes.io/role, operator: In, values: [workload] }
+      containers:
+        - name: mongo
+          image: mongo:7                                  # stock image → no second ECR repo
+          args: ["--wiredTigerCacheSizeGB", "1", "--bind_ip_all"]   # standalone (no --replSet)
+          ports: [ { containerPort: 27017, name: tcp-mongo, protocol: TCP } ]  # Istio-friendly name
+          readinessProbe: { exec: { command: ["mongosh","--quiet","--eval","db.adminCommand('ping').ok"] }, initialDelaySeconds: 10, periodSeconds: 10 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 500m, memory: 1Gi } }
+          volumeMounts: [ { name: data, mountPath: /data/db } ]
+  volumeClaimTemplates:
+    - metadata: { name: data, labels: { app: mongo } }
+      spec: { accessModes: [ReadWriteOnce], storageClassName: gp3, resources: { requests: { storage: 20Gi } } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mongo, namespace: dokimion-dev }
+spec:
+  selector: { app: mongo }
+  ports: [ { name: tcp-mongo, port: 27017, targetPort: 27017 } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mongo-headless, namespace: dokimion-dev }
+spec:
+  clusterIP: None
+  selector: { app: mongo }
+  ports: [ { name: tcp-mongo, port: 27017, targetPort: 27017 } ]
+```
+
+### `deployment.yaml` (app + Service; istio-injected, secret-mounted)
+Mirrors `ptreg-dev/deployment.yaml`: `sidecar.istio.io/inject: "true"`, node affinity,
+`serviceAccountName: dokimion`, config via `configMapKeyRef`, the one secret via `secretKeyRef`, and the
+CSI `secrets-store` volume (required to trigger the sync).
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: dokimion, namespace: dokimion-dev, labels: { app: dokimion } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: dokimion } }
+  template:
+    metadata: { labels: { app: dokimion, mongo-client: "true", sidecar.istio.io/inject: "true" } }
+    spec:
+      serviceAccountName: dokimion
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: node.kubernetes.io/role, operator: In, values: [workload] }
+      containers:
+        - name: dokimion
+          image: <acct>.dkr.ecr.us-east-2.amazonaws.com/dokimion:latest
+          imagePullPolicy: Always
+          ports: [ { containerPort: 80, name: http, protocol: TCP } ]  # nginx; Istio http detection
+          envFrom: [ { configMapRef: { name: dokimion-dev-config } } ]
+          env:
+            - name: AUTH_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: dokimion-dev-secrets, key: AUTH_ADMIN_PASSWORD } }
+          readinessProbe: { httpGet: { path: /healthz, port: 80 }, initialDelaySeconds: 20, periodSeconds: 10 }
+          livenessProbe:  { httpGet: { path: /healthz, port: 80 }, initialDelaySeconds: 40, periodSeconds: 20 }
+          resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "1", memory: 2Gi } }
+          volumeMounts: [ { name: secrets-store, mountPath: /mnt/secrets-store, readOnly: true } ]
+      volumes:
+        - name: secrets-store
+          csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: dokimion-dev-secrets } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: dokimion, namespace: dokimion-dev }
+spec:
+  selector: { app: dokimion }
+  ports: [ { name: http, port: 80, targetPort: 80 } ]
+```
+> Note: `envFrom` injects the ConfigMap as-is; but the entrypoint’s env-render still needs
+> `AUTH_ADMIN_PASSWORD` and `MONGO_URI`. Both are provided (secret + ConfigMap). The entrypoint already
+> **refuses to start if a quack.properties is mounted**, so do NOT mount one here — it env-renders.
+
+### Shared-dir entries (one file each, same as ptreg-dev)
+- `workloads/nonprod/namespaces/` → `dokimion-dev` namespace (+ `istio-injection` per platform convention).
+- `workloads/nonprod/serviceaccounts/` → SAs `dokimion` (IRSA-annotated by CDK) and `mongodb` (plain).
+- `workloads/nonprod/networkpolicies/` → **keep our NetworkPolicy** (only `mongo-client=true` pods reach
+  `tcp-mongo`); enforcement is on.
+- `workloads/nonprod/virtualservices/manifests/dokimion-dev.yaml`:
+```yaml
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata: { name: dokimion-dev, namespace: istio-system }
+spec:
+  hosts: [ dokimion-dev.nonprod.aws.paratext.org ]
+  gateways: [ main-gateway ]
+  http:
+    - route:
+        - destination: { host: dokimion.dokimion-dev.svc.cluster.local, port: { number: 80 } }
+          weight: 100
+```
+- `workloads/nonprod/dokimion-dev/argocd.yaml` → an Argo CD `Application` for the workload (copy
+  `ptreg-dev`’s), so Argo syncs `workloads/nonprod/dokimion-dev/manifests/`. (Also register in whatever
+  app-of-apps / `catalog` Argo uses — follow how `ptreg-dev` is wired.)
+
+---
+
+# Part 3 — dokimion repo changes (`deploy/`)
+- **Remove:** `deploy/eks/40-ingress.yaml`, `apply.sh`, `deploy.env`, `provision-aws.sh`,
+  `deploy/Dockerfile.mongo` + its dockerignore, and the mongo half of `push-image.sh` (stock `mongo:7`
+  now → no second ECR repo). `20-dokimion-config.yaml` / `30-dokimion.yaml` / `10-mongo.yaml` become the
+  **source** that was translated into Part 2 (keep as reference or delete — the live manifests are in
+  k8s-platform).
+- **Keep:** `deploy/Dockerfile`, `deploy/container/*` (entrypoint/nginx/template), `run-local.sh`,
+  `test.sh`, `build-e2e-seed.sh`, `aes-encrypt.java`, the CI/E2E workflows.
+- **Add:** a GitHub Actions job (or extend `ci.yml`) that, on push to `main`, assumes
+  `github-actions-dokimion-ecr-push` via OIDC and pushes `dokimion:latest`/`:${sha}` to the new ECR repo
+  (replaces the local `push-image.sh` for this cluster). This is exactly the ptreg `ci.yml` pattern.
+
+---
+
+# Testing & E2E gating
+
+**The Selenium suite is a CI gate, not a nonprod deploy step.** Automated E2E and this deploy are two
+independent tracks, by design:
+
+- **Where Selenium runs:** `.github/workflows/e2e.yml` builds its own throwaway app + Mongo inside the
+  CI runner and runs the headless suite against `localhost` with the sanitized fixture
+  (`Dokimion_Tests/fixtures/seed.archive.gz`). It never targets a deployed environment.
+- **The gate:** the GitHub Actions job that pushes the image to the new ECR (Part 3) should run **after**
+  the unit tests (`test.sh` equivalent) and the E2E suite are green — green suite → build → push → the
+  image that Argo pulls is one that passed. So E2E gates **what gets deployed**, upstream of Phase 3.
+- **The nonprod deploy itself does NOT run Selenium.** Its post-deploy check is the **smoke test** in
+  Phase 5 (pods/Mongo healthy, `/healthz`, manual Cognito→login), not the automated suite.
+
+Why not point Selenium at the live nonprod host:
+- **Cognito** gates the shared ALB; the suite only knows Dokimion's own login + always-pass Turnstile,
+  so it can't get past the hosted-UI redirect.
+- **Seed/credential mismatch:** nonprod Mongo starts empty and its admin is the real hashed password,
+  not the E2E fixture users/`AdminPass`.
+- It would run **destructive UI tests against the shared cluster**.
+
+If a live smoke-level E2E is ever wanted against nonprod, it would be a *separate* effort needing a
+Cognito bypass (or an in-cluster URL that skips the ALB) plus seeding the fixture — out of scope here.
+
+---
+
+# Deploy order
+1. k8s-platform: add catalog entry + CDK stack + `addProtectedApp`; `cdk deploy` → creates ECR, IRSA
+   role, Secrets Manager secret (PLACEHOLDER), Cognito app client + ALB rule + DNS CNAME.
+2. Set the real `AUTH_ADMIN_PASSWORD` (AES ciphertext) by hand in Secrets Manager.
+3. dokimion: push the app image to the new ECR (CI OIDC job).
+4. k8s-platform: add the Argo CD manifests + VirtualService + argocd.yaml; Argo syncs `dokimion-dev`.
+5. Browse `https://dokimion-dev.nonprod.aws.paratext.org` → Cognito → Dokimion login (admin + the hash’s password).
+
+# Open items to confirm
+- **Priority** for `addProtectedApp` (must not collide with existing ALB listener rules).
+- Exact **namespace/SA** manifests + the Argo **app-of-apps** registration — copy `ptreg-dev`’s exactly.
+- Whether the dokimion GitHub OIDC `sub` should be the plain or immutable form (see `ecr.ts` note).
+- Account id for the ECR image reference in `deployment.yaml` (fill after `cdk deploy`).
+- Data seeding: the cluster Mongo starts empty; use `deploy/migrate-data.sh` (dump → `kubectl exec`
+  restore) once the pod is up, same as before.
