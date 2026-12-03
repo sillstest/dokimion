@@ -39,11 +39,31 @@ namespace Dokimion.Interactions
             //scoll to the bottom
             actions.SendKeys(Keys.PageDown).Pause(TimeSpan.FromSeconds(1)).Build().Perform();
 
-            Actor.AttemptsTo(Click.On(TestCases.RemoveTestCase));
+            // Headless, the native click on "Remove Testcase" is occasionally dropped (seen in TC09's
+            // cleanup after a long editor session), so the confirmation modal never opens and a single
+            // 45s wait fails the test, and because this usually runs in a finally, it masks the
+            // body's real result. Retry the click until the modal appears: native first, then JS clicks
+            // (which can't be dropped or intercepted the same way).
+            const int removeAttempts = 3;
+            for (int attempt = 1; ; attempt++)
+            {
+                if (attempt == 1)
+                    Actor.AttemptsTo(Click.On(TestCases.RemoveTestCase));
+                else
+                    userActions.JsClick(Actor, driver, TestCases.RemoveTestCase);
 
+                try
+                {
+                    Actor.WaitsUntil(Appearance.Of(TestCases.RemoveTestCaseButton), IsEqualTo.True(), timeout: 15);
+                    break;
+                }
+                catch (WaitingException<bool>) when (attempt < removeAttempts)
+                {
+                    userActions.LogConsoleMessage($"Remove confirmation modal did not open (attempt {attempt}/{removeAttempts}); clicking Remove again");
+                }
+            }
 
             userActions.LogConsoleMessage("Click on the Remove Testcase button on confirmation box");
-            Actor.WaitsUntil(Appearance.Of(TestCases.RemoveTestCaseButton), IsEqualTo.True(), timeout: 45);
             Actor.AttemptsTo(Hover.Over(TestCases.RemoveTestCaseButton));
             Actor.AttemptsTo(Click.On(TestCases.RemoveTestCaseButton));
 

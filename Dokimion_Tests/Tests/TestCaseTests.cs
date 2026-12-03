@@ -30,7 +30,7 @@ namespace Dokimion.Tests
 
 
             driver = new ChromeDriver(userActions.GetChromeOptions());
-            driver.Manage().Window.Maximize();
+            userActions.SizeWindow(driver);
             driver.Manage().Timeouts().PageLoad = TimeSpan.FromSeconds(300);
 
             ICapabilities capabilities = driver.Capabilities;
@@ -278,15 +278,46 @@ namespace Dokimion.Tests
                 Actor.WaitsUntil(Appearance.Of(TestCases.SaveStep2), IsEqualTo.True());
                 Actor.AttemptsTo(Click.On(TestCases.SaveStep2));
 
+                // Same race as step 1 above: the save is async and its response replaces the whole
+                // steps array. Clicking Edit before it lands lets that re-render throw away the edit
+                // form, so SaveStep2 never appears. Wait for step 2's saved text to render first.
+                Actor.WaitsUntil(Appearance.Of(TestCases.Expectation2Text), IsEqualTo.True(), timeout: 45);
+
                 //Edit ..
                 userActions.LogConsoleMessage("Click on the Edit Link");
-                Actor.AttemptsTo(Click.On(TestCases.EditStep2Expectations));
+                // Retry the Edit click until step 2's edit form (its Save button) opens. Native first;
+                // on a retry, first close any modal a misdirected click opened (Edit sits right beside
+                // the step's Remove link, whose confirm modal's backdrop would eat every later click),
+                // then JS-click.
+                const int editAttempts = 3;
+                for (int attempt = 1; ; attempt++)
+                {
+                    if (attempt == 1)
+                        Actor.AttemptsTo(Click.On(TestCases.EditStep2Expectations));
+                    else
+                    {
+                        userActions.DismissModal(driver);
+                        userActions.JsClick(Actor, driver, TestCases.EditStep2Expectations);
+                    }
+
+                    try
+                    {
+                        Actor.WaitsUntil(Appearance.Of(TestCases.SaveStep2), IsEqualTo.True(), timeout: 15);
+                        break;
+                    }
+                    catch (WaitingException<bool>) when (attempt < editAttempts)
+                    {
+                        userActions.LogConsoleMessage($"Step 2 edit form did not open (attempt {attempt}/{editAttempts}); clicking Edit again");
+                    }
+                }
 
 
                 userActions.LogConsoleMessage("Update the expectation in step 2 to UPD");
 
                 //Update..Expectations 2 UPD
-                Actor.AttemptsTo(WriteToIframe.For(driver, 5, " UPD"));
+                // Scope to step 2's edit form (its 2nd editor = Expectations) rather than a page-wide
+                // index, which shifts with whichever hidden step edit forms are rendered.
+                Actor.AttemptsTo(WriteToIframe.InContainer(driver, "steps-1-form", 1, " UPD"));
 
                 //Save the changes
                 userActions.LogConsoleMessage("Click on the Save Button");
@@ -303,7 +334,23 @@ namespace Dokimion.Tests
                 IWebLocator step2ExpectationDisplay = new WebLocator(
                     "Step2ExpectationDisplay",
                     By.XPath("(//div[@id='steps-1-display']//div[@class='card-text'])[2]"));
-                Actor.WaitsUntil(Text.Of(step2ExpectationDisplay), ContainsSubstring.Text("UPD"), timeout: 45);
+                try
+                {
+                    Actor.WaitsUntil(Text.Of(step2ExpectationDisplay), ContainsSubstring.Text("UPD"), timeout: 45);
+                }
+                catch (Exception)
+                {
+                    // Diagnose WHY: was it saved but hidden (Text.Of only sees visible text), or not saved?
+                    object? state = ((IJavaScriptExecutor)driver).ExecuteScript(
+                        "function d(id){var e=document.getElementById(id);" +
+                        " return e ? (id+': display='+getComputedStyle(e).display+' html='+e.innerHTML.substring(0,400)) : (id+': MISSING');}" +
+                        "var eds=(window.tinymce?tinymce.get():[]).map(function(x){return x.id+'='+JSON.stringify(x.getContent())}).join(' | ');" +
+                        "var ov=Array.from(document.body.children).filter(function(el){return el.tagName==='IFRAME'&&getComputedStyle(el).position==='fixed'})" +
+                        ".map(function(el){var t='';try{t=el.contentDocument.body.innerText.substring(0,1500)}catch(e){t='(unreadable)'}return 'OVERLAY id='+el.id+' text='+t}).join('\\n');" +
+                        "return d('steps-1-display')+'\\n'+d('steps-1-form').substring(0,120)+'\\nEDITORS: '+eds+'\\n'+(ov||'NO OVERLAY');");
+                    userActions.LogConsoleMessage("TC09 diagnostics:\n" + state);
+                    throw;
+                }
             }
             finally {
             // Cleanup

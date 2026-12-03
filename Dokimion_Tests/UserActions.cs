@@ -33,7 +33,7 @@ namespace Dokimion
         // interactions to behave like a manual user. Set the "Headless" .runsettings parameter
         // to "true" to opt back into headless (e.g. on a CI box with Xvfb).
         public bool RunHeadless =>
-            bool.TryParse(TestContext.Parameters.Get("Headless", "false"), out var h) && h;
+            bool.TryParse(TestContext.Parameters.Get("Headless", "true"), out var h) && h;
 
         public ChromeOptions GetChromeOptions()
         {
@@ -49,6 +49,20 @@ namespace Dokimion
             options.AddArgument(WindowSize);
             options.AddArgument("--disable-site-isolation-trials");
             return options;
+        }
+
+        // Size the browser window for the tests. Do NOT call Window.Maximize() when headless: it
+        // resizes to the headless "screen", which defaults to 800x600 and overrides --window-size.
+        // At 800px wide the layout collapses: e.g. a test step's "Remove" link overlaps its "Edit"
+        // link, so a native click on Edit opens the remove-step confirm modal, and its backdrop then
+        // swallows later clicks (the TC09 failure, and likely much of the "headless click-drop"
+        // flakiness).
+        public void SizeWindow(IWebDriver driver)
+        {
+            if (RunHeadless)
+                driver.Manage().Window.Size = new System.Drawing.Size(1920, 1080);
+            else
+                driver.Manage().Window.Maximize();
         }
 
 

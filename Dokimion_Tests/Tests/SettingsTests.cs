@@ -29,7 +29,7 @@ namespace Dokimion.Tests
 
             driver = new ChromeDriver(userActions.GetChromeOptions());
 
-            driver.Manage().Window.Maximize();
+            userActions.SizeWindow(driver);
             driver.Manage().Timeouts().PageLoad = TimeSpan.FromSeconds(300);
 
             ICapabilities capabilities = driver.Capabilities;
