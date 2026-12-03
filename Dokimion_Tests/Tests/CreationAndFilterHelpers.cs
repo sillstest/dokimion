@@ -301,7 +301,6 @@ namespace Dokimion.Tests
         private void ClickButton(IActor Actor, IWebDriver driver, IWebLocator locator)
         {
             Actor.WaitsUntil(Appearance.Of(locator), IsEqualTo.True(), timeout: 45);
-            userActions.DismissModal(driver); // a leftover backdrop would swallow the native click
             new Actions(driver).MoveToElement(locator.FindElement(driver)).Build().Perform();
             Actor.AttemptsTo(Click.On(locator));
         }

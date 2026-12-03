@@ -160,11 +160,18 @@ namespace Dokimion.Tests
             Actor.WaitsUntil(Appearance.Of(TestCases.NumberOfTestCases), IsEqualTo.True(), timeout: 60);
             userActions.LogConsoleMessage("Verify : the grouped tree shows 17 entries");
 
-            // The grouped tree renders in stages: counting as soon as NumberOfTestCases appears read
-            // a partial tree in CI (6 instead of 17). Wait for the full count, then assert on it.
-            Actor.WaitsUntil(TextList.For(TestCases.TestCaseTreeListMain), IsAnEnumerable<string>.WhereTheCount(IsEqualTo.Value(17)), timeout: 30);
-            ReadOnlyCollection<IWebElement> Tc = TestCases.TestCaseTreeListMain.FindElements(driver);
-            Assert.That(Tc.Count, Is.EqualTo(17));
+            // The grouped tree renders in stages: counting the instant NumberOfTestCases appears read
+            // a partial tree in CI (6 instead of 17). Re-count with the same FindElements for up to
+            // 30s until it reaches 17 (a fast machine gets 17 on the first read, as before).
+            int tcCount = 0;
+            for (int poll = 0; poll < 60; poll++)
+            {
+                try { tcCount = TestCases.TestCaseTreeListMain.FindElements(driver).Count; }
+                catch (StaleElementReferenceException) { tcCount = 0; }
+                if (tcCount == 17) break;
+                System.Threading.Thread.Sleep(500);
+            }
+            Assert.That(tcCount, Is.EqualTo(17));
 
             //
             ReadOnlyCollection<IWebElement> Group_Filters = TestCases.GroupingBox.FindElements(driver);
