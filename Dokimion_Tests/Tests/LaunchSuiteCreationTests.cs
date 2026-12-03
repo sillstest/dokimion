@@ -158,20 +158,23 @@ namespace Dokimion.Tests
             userActions.LogConsoleMessage("TC: " + TestCases.TestCaseTreeListMain);
 
             Actor.WaitsUntil(Appearance.Of(TestCases.NumberOfTestCases), IsEqualTo.True(), timeout: 60);
-            userActions.LogConsoleMessage("Verify : the grouped tree shows 17 entries");
+            userActions.LogConsoleMessage("Verify : There are 6 Testcase groups in the list");
 
-            // The grouped tree renders in stages: counting the instant NumberOfTestCases appears read
-            // a partial tree in CI (6 instead of 17). Re-count with the same FindElements for up to
-            // 30s until it reaches 17 (a fast machine gets 17 on the first read, as before).
+            // The tree renders collapsed, so this counts TOP-LEVEL rows only. Dokimion_LS has 17 test
+            // cases: ungrouped (the list as first loaded) that is 17 rows; grouped by Functionality it
+            // is 6 (Authentication, TestCase, TestSuites, Projects, Launch + one for 'Statistics',
+            // which has no Functionality). Counting the instant NumberOfTestCases appears can still
+            // see the OLD ungrouped tree (17) before the grouped one replaces it - that is what the
+            // former 'expect 17' matched on fast machines, while CI saw the real grouped 6. Wait for 6.
             int tcCount = 0;
             for (int poll = 0; poll < 60; poll++)
             {
                 try { tcCount = TestCases.TestCaseTreeListMain.FindElements(driver).Count; }
                 catch (StaleElementReferenceException) { tcCount = 0; }
-                if (tcCount == 17) break;
+                if (tcCount == 6) break;
                 System.Threading.Thread.Sleep(500);
             }
-            Assert.That(tcCount, Is.EqualTo(17));
+            Assert.That(tcCount, Is.EqualTo(6), "top-level rows in the tree grouped by Functionality");
 
             //
             ReadOnlyCollection<IWebElement> Group_Filters = TestCases.GroupingBox.FindElements(driver);

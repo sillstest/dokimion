@@ -129,7 +129,11 @@ namespace Dokimion.Tests
             finally { 
             userActions.LogConsoleMessage("Clean up:");
             userActions.LogConsoleMessage("Click on the Remove Testcase button");
-            Actor.AttemptsTo(DeleteTestCase.For(driver));
+            // If the body failed before the test case was opened, there is no Remove button and this
+            // cleanup's own timeout used to REPLACE the body's real error in the report. Log it
+            // instead; a leftover 'Validate login' is removed by the next run's idempotent Set Up.
+            try { Actor.AttemptsTo(DeleteTestCase.For(driver)); }
+            catch (Exception e) { userActions.LogConsoleMessage("Clean up failed (not the test's failure): " + e.Message); }
             }
         }
 
