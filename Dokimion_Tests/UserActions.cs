@@ -212,6 +212,33 @@ namespace Dokimion
             catch (WebDriverException) { /* best effort */ }
         }
 
+        // Call right after JS-clicking a modal's "Go To Launch" link. The JS click navigates to the
+        // launch while the React-Bootstrap modal is still open, and its .modal-backdrop is left behind
+        // over the new page (seen in CI screenshots: launch page greyed out, nothing selected). Every
+        // later NATIVE click (launch-tree item, Header.Launches) then lands on the backdrop, so the
+        // Start button / launch filter never appears. Wait for the launch tree, then clear the modal.
+        public void SettleOnLaunchPage(IActor Actor, IWebDriver driver)
+        {
+            IWebLocator launchTreeItem = new WebLocator("LaunchTreeItem", By.XPath("//div[@id='tree']//li"));
+            Actor.WaitsUntil(Appearance.Of(launchTreeItem), IsEqualTo.True(), timeout: 60);
+            DismissModal(driver);
+        }
+
+        // Actor.WaitsUntil(Appearance.Of(...)) that tolerates the page navigating mid-check. Chrome
+        // reports a node detached by a re-render as UnknownError "Node with given id does not belong
+        // to the document" (not StaleElementReference), which Boa does not retry (TC27 failure).
+        public void WaitForAppearance(IActor Actor, IWebLocator locator, int timeout = 60, int attempts = 3)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { Actor.WaitsUntil(Appearance.Of(locator), IsEqualTo.True(), timeout: timeout); return; }
+                catch (UnknownErrorException e) when (i < attempts - 1 && e.Message.Contains("does not belong to the document"))
+                {
+                    System.Threading.Thread.Sleep(500);
+                }
+            }
+        }
+
         // Native-click an element, but if a lingering Bootstrap modal intercepts the click, force the
         // modal closed and retry. Use for gijgo tree-expander icons: they must receive a REAL click
         // to drive the tree (a JS element.click() doesn't expand it the same way), yet can be blocked

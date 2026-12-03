@@ -158,10 +158,12 @@ namespace Dokimion.Tests
             userActions.LogConsoleMessage("TC: " + TestCases.TestCaseTreeListMain);
 
             Actor.WaitsUntil(Appearance.Of(TestCases.NumberOfTestCases), IsEqualTo.True(), timeout: 60);
-            ReadOnlyCollection<IWebElement> Tc = TestCases.TestCaseTreeListMain.FindElements(driver);
-            userActions.LogConsoleMessage("Verify : There are 6 Testcase groups in the list");
+            userActions.LogConsoleMessage("Verify : the grouped tree shows 17 entries");
 
-            //Have to wait as the dom changed
+            // The grouped tree renders in stages: counting as soon as NumberOfTestCases appears read
+            // a partial tree in CI (6 instead of 17). Wait for the full count, then assert on it.
+            Actor.WaitsUntil(TextList.For(TestCases.TestCaseTreeListMain), IsAnEnumerable<string>.WhereTheCount(IsEqualTo.Value(17)), timeout: 30);
+            ReadOnlyCollection<IWebElement> Tc = TestCases.TestCaseTreeListMain.FindElements(driver);
             Assert.That(Tc.Count, Is.EqualTo(17));
 
             //
@@ -789,6 +791,7 @@ namespace Dokimion.Tests
         // LSFunctionalityTests (TC22/TC23). DeleteLaunchByName no-ops if a name is not present.
         private void PurgeLaunchesByName(params string[] launchNames)
         {
+            userActions.DismissModal(driver); // a leftover launch-modal backdrop would swallow this click
             Actor.AttemptsTo(Click.On(Header.Launches));
             Actor.WaitsUntil(Appearance.Of(Launches.LaunchFilterButton), IsEqualTo.True(), timeout: 60);
 
@@ -961,6 +964,7 @@ namespace Dokimion.Tests
             Actor.AttemptsTo(SendKeys.To(TestCases.LaunchNameInput, launchName));
             userActions.JsClick(Actor, driver, TestCases.LaunchCreateButton);
             userActions.JsClick(Actor, driver, TestCases.GoToLaunchLink);
+            userActions.SettleOnLaunchPage(Actor, driver);
         }
 
      //   [Test]

@@ -1074,7 +1074,8 @@ return { found: true, hasText: true, before: before, after: after, total: total 
             Actor.AttemptsTo(Hover.Over(confirmLock));
             Actor.AttemptsTo(Click.On(confirmLock));
 
-            Actor.WaitsUntil(Appearance.Of(Header.TestCases), IsEqualTo.True(), timeout: 60);
+            // The confirm navigates back to the list; tolerate the header node being swapped mid-check.
+            userActions.WaitForAppearance(Actor, Header.TestCases, timeout: 60);
         }
 
         // Unlock the currently-open test case via its admin-only "Unlock Testcase" ConfirmButton
@@ -1092,7 +1093,8 @@ return { found: true, hasText: true, before: before, after: after, total: total 
             Actor.AttemptsTo(Hover.Over(confirmUnlock));
             Actor.AttemptsTo(Click.On(confirmUnlock));
 
-            Actor.WaitsUntil(Appearance.Of(Header.TestCases), IsEqualTo.True(), timeout: 60);
+            // The confirm navigates back to the list; tolerate the header node being swapped mid-check.
+            userActions.WaitForAppearance(Actor, Header.TestCases, timeout: 60);
         }
 
         // Log in as the given non-admin user, open the named (locked) test case in Dokimion_LS, and

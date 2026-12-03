@@ -24,6 +24,7 @@ namespace Dokimion.Tests
                 if (Actor.AskingFor(Appearance.Of(goToLink)))
                 {
                     userActions.JsClick(Actor, driver, goToLink);
+                    userActions.SettleOnLaunchPage(Actor, driver);
                     return;
                 }
                 new Actions(driver).Pause(TimeSpan.FromSeconds(1)).Build().Perform();
@@ -33,6 +34,7 @@ namespace Dokimion.Tests
             userActions.ClickWithRetry(Actor, driver, Header.Launches);
             Actor.WaitsUntil(Appearance.Of(launchListLink), IsEqualTo.True(), timeout: 60);
             userActions.JsClick(Actor, driver, launchListLink);
+            userActions.SettleOnLaunchPage(Actor, driver);
         }
 
         public void CreateSmokeTest(IActor Actor, IWebDriver driver)
@@ -239,6 +241,7 @@ namespace Dokimion.Tests
 
             userActions.LogConsoleMessage("Click on the Go To Launch link");
             userActions.JsClick(Actor, driver, TestCases.GoToLaunchLink);
+            userActions.SettleOnLaunchPage(Actor, driver);
 
             //for all TC update status to pass
             userActions.LogConsoleMessage("Update the status to pass on all testcases");
@@ -252,6 +255,7 @@ namespace Dokimion.Tests
 
                 userActions.LogConsoleMessage("Update the launch status on" + selectedTCName);
 
+                userActions.DismissModal(driver);
                 Actor.AttemptsTo(Hover.Over(selectedTclocator));
                 Actor.AttemptsTo(Click.On(selectedTclocator));
                 UpdateLaunchStatusControl(Actor, TestCases.LaunchPassButton, "", driver);
@@ -297,6 +301,7 @@ namespace Dokimion.Tests
         private void ClickButton(IActor Actor, IWebDriver driver, IWebLocator locator)
         {
             Actor.WaitsUntil(Appearance.Of(locator), IsEqualTo.True(), timeout: 45);
+            userActions.DismissModal(driver); // a leftover backdrop would swallow the native click
             new Actions(driver).MoveToElement(locator.FindElement(driver)).Build().Perform();
             Actor.AttemptsTo(Click.On(locator));
         }
