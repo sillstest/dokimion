@@ -54,7 +54,10 @@ namespace Dokimion.Tests
 
                 count++;
                 Actor.AttemptsTo(Wait.Until(Appearance.Of(LoginPage.NameInput), IsEqualTo.True()).ForAnAdditional(3));
-                userActions.LogConsoleMessage("Unable to load page : retried with addtionatime on " + count + " " + ex.ToString());
+                // Expected during the app's redirect to the login page; the wait above has already retried and
+                // succeeded, so log one line rather than a full stack trace that looks like a failure.
+                userActions.LogConsoleMessage("Login page not ready on first check (redirect in progress); waited again and it loaded: "
+                    + ex.GetType().Name + ": " + ex.Message.Split('\n')[0].Trim());
 
             }
 
