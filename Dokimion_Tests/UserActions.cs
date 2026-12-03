@@ -239,6 +239,16 @@ namespace Dokimion
             }
         }
 
+        // Fixture teardown: log out, but ALWAYS quit the browser. A logout failure used to throw before
+        // QuitWebDriver ran, leaving that fixture's Chrome running for the rest of the run, and it was
+        // reported as a fixture TearDown error. Logging out is courtesy; quitting is what matters.
+        public void LogoutAndQuit(IActor Actor)
+        {
+            try { Actor.AttemptsTo(Dokimion.Interactions.Logout.For()); }
+            catch (Exception e) { LogConsoleMessage("Teardown: logout failed (ignored, quitting anyway): " + e.Message); }
+            finally { Actor.AttemptsTo(QuitWebDriver.ForBrowser()); }
+        }
+
         // Native-click an element, but if a lingering Bootstrap modal intercepts the click, force the
         // modal closed and retry. Use for gijgo tree-expander icons: they must receive a REAL click
         // to drive the tree (a JS element.click() doesn't expand it the same way), yet can be blocked

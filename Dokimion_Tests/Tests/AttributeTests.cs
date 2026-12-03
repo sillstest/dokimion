@@ -87,8 +87,7 @@ namespace Dokimion.Tests
         public void QuitBrowser()
         {
 
-            Actor.AttemptsTo(Logout.For());
-            Actor.AttemptsTo(QuitWebDriver.ForBrowser());
+            userActions.LogoutAndQuit(Actor);
         }
 
         [TearDown]

@@ -134,8 +134,7 @@ namespace Dokimion.Tests
             try { PurgeAllLaunches(); }
             catch (Exception ex) { userActions.LogConsoleMessage("Teardown (purge launches) failed (ignored): " + ex.Message); }
 
-            Actor.AttemptsTo(Logout.For());
-            Actor.AttemptsTo(QuitWebDriver.ForBrowser());
+            userActions.LogoutAndQuit(Actor);
         }
 
         // Open the Launches window and delete every launch present, leaving an empty list. Safe to

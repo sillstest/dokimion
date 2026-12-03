@@ -86,8 +86,7 @@ namespace Dokimion.Tests
         [OneTimeTearDown]
         public void QuitBrowser()
         {
-            Actor.AttemptsTo(Logout.For());
-            Actor.AttemptsTo(QuitWebDriver.ForBrowser());
+            userActions.LogoutAndQuit(Actor);
         }
 
         // Runs before EVERY test in this fixture (after the one-time login). A test that fails mid-flow
