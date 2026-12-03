@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.apache.commons.lang3.StringUtils.isEmpty;
@@ -108,9 +109,12 @@ public class DBUtils {
 
     private static Criteria getFieldCriteris(Class entityClass, String key, Set<Object> values) {
         if (key.startsWith("like_")) {
+            // "like" = case-insensitive substring match on the user's literal text (the Launches title
+            // search sends like_name). Quote it so regex metacharacters typed in the search box
+            // ("C++", "(v2)") match literally instead of failing or being interpreted as a pattern.
             String effectiveKey = key.replace("like_", "");
             return new Criteria().orOperator((Criteria[]) values.stream().map(
-                    value -> new Criteria(effectiveKey).regex(value.toString())
+                    value -> new Criteria(effectiveKey).regex(Pattern.quote(value.toString()), "i")
             ).collect(Collectors.toList()).toArray(new Criteria[values.size()]));
         }
         if (key.startsWith("from_")) {

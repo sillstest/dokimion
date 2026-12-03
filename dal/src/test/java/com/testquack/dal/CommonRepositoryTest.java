@@ -85,5 +85,24 @@ public class CommonRepositoryTest extends DalBaseTest {
                 containsInAnyOrder(tc1.getId(), tc2.getId()));
     }
 
+    @Test
+    public void likeIsCaseInsensitiveLiteralSubstringTest() {
+        TestCase tc1 = testCaseRepository.save(null, project1.getId(), (TestCase) new TestCase().withName("Temp Launch"));
+        TestCase tc2 = testCaseRepository.save(null, project1.getId(), (TestCase) new TestCase().withName("Smoke (C++) run"));
+        testCaseRepository.save(null, project1.getId(), (TestCase) new TestCase().withName("Other"));
+
+        // Lower-case partial matches a capitalised name (the Launches title search, E2E TC31).
+        Filter filter = new Filter();
+        filter.addFields("like_name", "temp");
+        List<TestCase> testCases = testCaseRepository.find(null, project1.getId(), filter);
+        assertThat(testCases.stream().map(TestCase::getId).collect(toList()), containsInAnyOrder(tc1.getId()));
+
+        // Regex metacharacters in the search text are matched literally.
+        filter = new Filter();
+        filter.addFields("like_name", "(c++)");
+        testCases = testCaseRepository.find(null, project1.getId(), filter);
+        assertThat(testCases.stream().map(TestCase::getId).collect(toList()), containsInAnyOrder(tc2.getId()));
+    }
+
 
 }
