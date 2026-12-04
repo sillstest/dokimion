@@ -45,7 +45,7 @@ public class DbAuthProvider extends BaseDbAuthProvider {
     private static final String LEGACY_AES_KEY = "al;jf;lda1_+_!!()!!!!";
 
     @Autowired
-    private UserService userService;
+    protected UserService userService;
 
     private volatile boolean legacyAdminPasswordWarned;
 
@@ -241,7 +241,7 @@ public class DbAuthProvider extends BaseDbAuthProvider {
         return new RedirectResponse("/login", "retpath", false);
     }
 
-    private Person convertUser(User user){
+    protected Person convertUser(User user){
 
         // A MongoDBInterface was constructed here and then never used -- the Person below is
         // built entirely from `user`. Each construction leaked a MongoClient holding 10
