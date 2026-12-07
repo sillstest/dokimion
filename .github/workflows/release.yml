@@ -1,0 +1,112 @@
+name: Release
+
+# Adds a release tag (v*, e.g. v1.22.0) to an image CI already pushed as sha-<commit>, without
+# rebuilding: batch-get-image fetches the manifest, put-image stores it again under the new tag.
+# Deploys only ever use v* tags; rolling back = deploy an earlier v* tag.
+#
+# Run it manually ("Run workflow") with "Use workflow from" = main. AWS's OIDC trust refuses any
+# other branch, tag refs, pull requests and jobs with `environment:`.
+#
+# ECR keeps the last 50 v* images but only the last 20 sha-* images, so release a tested build
+# before ~20 newer main builds push it out.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag to add, e.g. v1.22.0 (must start with v; tags cannot be reused)'
+        required: true
+      commit:
+        description: 'Commit whose sha-<commit> image to release (full or short SHA). Blank = current main.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.repository == 'sillstest/dokimion' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-2
+      ECR_REPOSITORY: dokimion
+      ROLE_ARN: arn:aws:iam::564602190916:role/github-actions-dokimion-ecr-push
+      VERSION: ${{ inputs.version }}
+      COMMIT_INPUT: ${{ inputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate inputs
+        id: inputs
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9A-Za-z][0-9A-Za-z._-]*$'; then
+            echo "::error::version '$VERSION' must start with 'v' followed by letters, digits, '.', '_' or '-' (e.g. v1.22.0)."
+            exit 1
+          fi
+          REF="${COMMIT_INPUT:-HEAD}"
+          if ! SHA=$(git rev-parse --verify --quiet "${REF}^{commit}"); then
+            echo "::error::commit '$COMMIT_INPUT' not found in this repository."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SHA" HEAD; then
+            echo "::error::commit $SHA is not on main; only main builds are pushed to ECR."
+            exit 1
+          fi
+          echo "source=sha-$SHA" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Add ${{ inputs.version }} to the existing image
+        env:
+          SOURCE_TAG: ${{ steps.inputs.outputs.source }}
+        run: |
+          set -euo pipefail
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+               --image-ids imageTag="$VERSION" >/dev/null 2>&1; then
+            echo "::error::$VERSION already exists in ECR and tags cannot be overwritten. Pick a new version."
+            exit 1
+          fi
+
+          IMG=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+                  --image-ids imageTag="$SOURCE_TAG" \
+                  --accepted-media-types \
+                    application/vnd.docker.distribution.manifest.v2+json \
+                    application/vnd.oci.image.manifest.v1+json \
+                    application/vnd.docker.distribution.manifest.list.v2+json \
+                    application/vnd.oci.image.index.v1+json \
+                  --output json)
+          if [ "$(jq '.images | length' <<<"$IMG")" -ne 1 ]; then
+            echo "::error::No image tagged $SOURCE_TAG in ECR. It was never pushed (did CI's push job run for this commit?) or it has expired (only the last 20 sha-* images are kept)."
+            jq '.failures' <<<"$IMG" || true
+            exit 1
+          fi
+          MANIFEST=$(jq -r '.images[0].imageManifest' <<<"$IMG")
+          MEDIA_TYPE=$(jq -r '.images[0].imageManifestMediaType' <<<"$IMG")
+          DIGEST=$(jq -r '.images[0].imageId.imageDigest' <<<"$IMG")
+
+          aws ecr put-image --repository-name "$ECR_REPOSITORY" \
+            --image-tag "$VERSION" \
+            --image-manifest "$MANIFEST" \
+            --image-manifest-media-type "$MEDIA_TYPE" >/dev/null
+
+          REGISTRY="564602190916.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          {
+            echo "### Released $VERSION"
+            echo "- Image: \`$REGISTRY/$ECR_REPOSITORY:$VERSION\`"
+            echo "- Same image as \`$SOURCE_TAG\` (digest \`$DIGEST\`)"
+          } >> "$GITHUB_STEP_SUMMARY"

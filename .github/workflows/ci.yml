@@ -4,8 +4,8 @@ name: CI
 #  - test:  runs the non-ui reactor tests (what the image build skips with -DskipTests),
 #           against two MongoDB service containers on the ports the tests expect.
 #  - build: builds the app image to prove it still builds (Mongo is the stock mongo:7 image).
-# Build is BUILD-ONLY (no registry push). Pushing to ECR is a follow-up that needs AWS OIDC
-# setup; see deploy/eks/push-image.sh and the CI plan.
+#  - push:  on main only, builds the image and pushes it to ECR tagged sha-<commit>.
+#           Releasing (adding a v* tag to a tested image) is the separate release.yml workflow.
 
 on:
   push:
@@ -93,11 +93,69 @@ jobs:
       # No mongo image to build: Mongo runs the stock public mongo:7, configured by deploy/mongod.conf
       # (bind-mounted locally / a ConfigMap on EKS), so there is nothing custom to validate here.
 
-  # --- Follow-up: push to ECR (requires AWS OIDC role + ECR repos) ---
-  # Add a job like this, gated on `needs: [test, build]` and `if: github.ref == 'refs/heads/main'`:
-  #   permissions: { id-token: write, contents: read }
-  #   steps:
-  #     - uses: aws-actions/configure-aws-credentials@v4
-  #       with: { role-to-assume: ${{ vars.AWS_ROLE_ARN }}, aws-region: ${{ vars.AWS_REGION }} }
-  #     - uses: aws-actions/amazon-ecr-login@v2
-  #     - docker/build-push-action with push: true and tags: ${{ vars.ECR_REGISTRY }}/dokimion:latest
+  # Push the image to ECR as sha-<full commit sha>. AWS's OIDC trust only accepts runs on
+  # refs/heads/main of sillstest/dokimion (no PRs, no tag pushes, no `environment:`), so this job
+  # is gated to exactly that. Tags are immutable: if this commit's tag already exists (e.g. a
+  # re-run), the job skips instead of failing.
+  push:
+    needs: [test, build]
+    if: github.repository == 'sillstest/dokimion' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-2
+      ECR_REPOSITORY: dokimion
+      ROLE_ARN: arn:aws:iam::564602190916:role/github-actions-dokimion-ecr-push
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Check whether this commit's tag already exists
+        id: tag
+        run: |
+          TAG="sha-${GITHUB_SHA}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+               --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "::notice::$TAG is already in ECR; tags are immutable, skipping push."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        if: steps.tag.outputs.exists == 'false'
+        uses: docker/setup-buildx-action@v3
+
+      # Same build as the `build` job (reuses its GHA cache). provenance/sbom off so ECR gets a
+      # single image manifest, which the release workflow can re-tag with batch-get-image/put-image.
+      - name: Build and push sha-<commit>
+        if: steps.tag.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          build-args: |
+            UI_ENV=test
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+
+      - name: Summary
+        run: |
+          echo "Image: ${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${{ steps.tag.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "To deploy it, run the **Release** workflow on main with this commit and a v* tag." >> "$GITHUB_STEP_SUMMARY"
