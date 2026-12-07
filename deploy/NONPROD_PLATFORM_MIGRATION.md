@@ -16,24 +16,24 @@ creating routing resources — so an Ingress cannot work.
 | cluster id | `z0804-06` |
 | region | `us-east-2` |
 | hosted zone | `nonprod.aws.paratext.org` (`HOSTED_ZONE_NAME`, `lib/nonprod/index.ts:49`) |
-| app host | **`dokimion-dev.nonprod.aws.paratext.org`** (covered by the existing cert + allowed hosts) |
-| namespace | **`dokimion-dev`** |
+| app host | **`dokimion.nonprod.aws.paratext.org`** (covered by the existing cert + allowed hosts) |
+| namespace | **`dokimion`** |
 | node affinity (required on every pod) | `node.kubernetes.io/role In [workload]` |
 | storage class | platform `gp3` (no custom StorageClass) |
 | network policy | enforced in nonprod (`lib/nonprod/vpc-cni.ts:33`) — keep ours |
 
 ## Two repos
 - **k8s-platform** (CDK + Argo CD manifests) — the bulk of the work; this is where the deploy actually lives.
-- **dokimion** — mostly *removing* `deploy/eks/` plumbing; keep the app image build + a GitHub Actions
+- **dokimion** — mostly *removing* `deploy/` plumbing; keep the app image build + a GitHub Actions
   job that pushes to the new ECR. The live K8s manifests move to k8s-platform.
 
 ---
 
 # Part 1 — k8s-platform: CDK (AWS resources)
 
-New stack dir `lib/nonprod/workloads/dokimion-dev/`, copied from `ptreg-dev/`.
+New stack dir `lib/nonprod/workloads/dokimion/`, copied from `ptreg-dev/`.
 
-### `lib/nonprod/workloads/dokimion-dev/ecr.ts`
+### `lib/nonprod/workloads/dokimion/ecr.ts`
 Copy of `ptreg-dev/ecr.ts`, changing:
 - `repositoryName: "dokimion"`
 - role name `github-actions-dokimion-ecr-push`
@@ -43,11 +43,11 @@ Copy of `ptreg-dev/ecr.ts`, changing:
   immutable here too: `gh api repos/sillstest/dokimion/actions/oidc/customization/sub`.)
 - Keep `imageScanOnPush`, the lifecycle rules, `grantProdPull`, `grantPullPush`, `ecr:GetAuthorizationToken`.
 
-### `lib/nonprod/workloads/dokimion-dev/secrets.ts`
+### `lib/nonprod/workloads/dokimion/secrets.ts`
 Copy of `ptreg-dev/secrets.ts` but **one** secret with **one** key — the only real secret is the admin
 password hash:
 ```ts
-const NAMESPACE = "dokimion-dev";
+const NAMESPACE = "dokimion";
 const WORKLOAD = "dokimion";
 this.dokimionSecrets = new secretsmanager.Secret(this, `${props.clusterId}-${NAMESPACE}-${WORKLOAD}`, {
   secretName: `/k8s-platform/${props.clusterId}/${NAMESPACE}/${WORKLOAD}`,
@@ -62,7 +62,7 @@ this.dokimionSecrets.grantRead(props.dokimionRole);
 (Heed ptreg's warning: never edit `secretObjectValue` after deploy — the real value is set by hand in
 Secrets Manager; a redeploy would overwrite it with PLACEHOLDER within ~2 min.)
 
-### `lib/nonprod/workloads/dokimion-dev/index.ts`
+### `lib/nonprod/workloads/dokimion/index.ts`
 Copy `ptreg-dev/index.ts`, drop S3, keep ECR + Secrets:
 ```ts
 export class DokimionDevStack extends cdk.NestedStack {
@@ -70,8 +70,8 @@ export class DokimionDevStack extends cdk.NestedStack {
   public readonly secrets: DokimionSecrets;
   constructor(scope, id, props: DokimionDevStackProps) {
     super(scope, id, props);
-    const dokimionRole = props.irsaRoles["dokimion-dev/dokimion"];
-    if (!dokimionRole) throw new Error("Missing IRSA role for dokimion-dev. Add it to catalog.yaml.");
+    const dokimionRole = props.irsaRoles["dokimion/dokimion"];
+    if (!dokimionRole) throw new Error("Missing IRSA role for dokimion. Add it to catalog.yaml.");
     this.ecr = new DokimionEcr(this, "Ecr", { githubOidcProvider: props.githubOidcProvider });
     this.secrets = new DokimionSecrets(this, "Secrets", { clusterId: props.clusterId, dokimionRole });
   }
@@ -80,20 +80,20 @@ export class DokimionDevStack extends cdk.NestedStack {
 
 ### `workloads/nonprod/catalog.yaml` (adds IRSA + plain SA)
 ```yaml
-dokimion-dev:
+dokimion:
   dokimion:
     description: Dokimion test-management app (dev environment)
   mongodb:
     description: MongoDB for Dokimion (dev environment)
     irsa: false
 ```
-This generates the IRSA role keyed `dokimion-dev/dokimion` (read access to the secret) and a plain
+This generates the IRSA role keyed `dokimion/dokimion` (read access to the secret) and a plain
 ServiceAccount for mongo (no AWS access needed).
 
 ### `lib/nonprod/index.ts` — two additions
 1. Instantiate the stack next to `PtregDevStack` (~line 180, inside the `clusterConfigs` loop):
 ```ts
-new DokimionDevStack(this, `Workloads-dokimion-dev-${config.id}`, {
+new DokimionDevStack(this, `Workloads-dokimion-${config.id}`, {
   clusterId: config.id,
   irsaRoles: irsaStack.roles,
   githubOidcProvider: githubOidc.provider,
@@ -102,7 +102,7 @@ new DokimionDevStack(this, `Workloads-dokimion-dev-${config.id}`, {
 2. Cognito on the shared ALB, next to `addArgocdAuth` (~line 385):
 ```ts
 cognitoAuth.addProtectedApp("dokimion", {
-  hostHeader: `dokimion-dev.${HOSTED_ZONE_NAME}`,
+  hostHeader: `dokimion.${HOSTED_ZONE_NAME}`,
   httpsListener: albStack.httpsListener,
   targetGroup: albStack.istioTargetGroup,
   hostedZone: dnsStack.hostedZone,
@@ -113,7 +113,7 @@ This creates the Cognito app client, the callback URL, the ALB auth rule, and th
 
 ---
 
-# Part 2 — k8s-platform: Argo CD manifests (`workloads/nonprod/dokimion-dev/manifests/`)
+# Part 2 — k8s-platform: Argo CD manifests (`workloads/nonprod/dokimion/manifests/`)
 
 Four manifests (+ the shared-dir entries), mirroring `ptreg-dev/manifests/`.
 
@@ -121,18 +121,18 @@ Four manifests (+ the shared-dir entries), mirroring `ptreg-dev/manifests/`.
 ```yaml
 apiVersion: secrets-store.csi.x-k8s.io/v1
 kind: SecretProviderClass
-metadata: { name: dokimion-dev-secrets, namespace: dokimion-dev }
+metadata: { name: dokimion-secrets, namespace: dokimion }
 spec:
   provider: aws
   parameters:
     region: us-east-2
     objects: |
-      - objectName: "/k8s-platform/z0804-06/dokimion-dev/dokimion"
+      - objectName: "/k8s-platform/z0804-06/dokimion/dokimion"
         objectType: "secretsmanager"
         jmesPath:
           - { path: AUTH_ADMIN_PASSWORD, objectAlias: AUTH_ADMIN_PASSWORD }
   secretObjects:
-    - secretName: dokimion-dev-secrets
+    - secretName: dokimion-secrets
       type: Opaque
       data:
         - { objectName: AUTH_ADMIN_PASSWORD, key: AUTH_ADMIN_PASSWORD }
@@ -143,12 +143,12 @@ Keys map 1:1 to what `deploy/container/docker-entrypoint.sh` renders into `quack
 ```yaml
 apiVersion: v1
 kind: ConfigMap
-metadata: { name: dokimion-dev-config, namespace: dokimion-dev }
+metadata: { name: dokimion-config, namespace: dokimion }
 data:
-  MONGO_URI: "mongodb://mongo.dokimion-dev.svc.cluster.local:27017/"   # standalone, no replicaSet
+  MONGO_URI: "mongodb://mongo.dokimion.svc.cluster.local:27017/"   # standalone, no replicaSet
   MONGO_DBNAME: "dokimion"
-  AUTH_DOMAIN: "dokimion-dev.nonprod.aws.paratext.org"                 # session-cookie host
-  QUACK_UI_URL: "https://dokimion-dev.nonprod.aws.paratext.org"
+  AUTH_DOMAIN: "dokimion.nonprod.aws.paratext.org"                 # session-cookie host
+  QUACK_UI_URL: "https://dokimion.nonprod.aws.paratext.org"
   AUTH_ADMIN_LOGIN: "admin"
   QUACK_TURNSTILE_SECRET: "1x0000000000000000000000000000000AA"        # always-pass; Cognito is the gate
   WHORU_SESSION_PROVIDER: "ru.greatbit.whoru.auth.providers.HazelcastSessionProvider"
@@ -161,7 +161,7 @@ data:
 ```yaml
 apiVersion: apps/v1
 kind: StatefulSet
-metadata: { name: mongo, namespace: dokimion-dev, labels: { app: mongo } }
+metadata: { name: mongo, namespace: dokimion, labels: { app: mongo } }
 spec:
   replicas: 1
   serviceName: mongo-headless
@@ -191,14 +191,14 @@ spec:
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: mongo, namespace: dokimion-dev }
+metadata: { name: mongo, namespace: dokimion }
 spec:
   selector: { app: mongo }
   ports: [ { name: tcp-mongo, port: 27017, targetPort: 27017 } ]
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: mongo-headless, namespace: dokimion-dev }
+metadata: { name: mongo-headless, namespace: dokimion }
 spec:
   clusterIP: None
   selector: { app: mongo }
@@ -212,7 +212,7 @@ CSI `secrets-store` volume (required to trigger the sync).
 ```yaml
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: dokimion, namespace: dokimion-dev, labels: { app: dokimion } }
+metadata: { name: dokimion, namespace: dokimion, labels: { app: dokimion } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: dokimion } }
@@ -231,21 +231,21 @@ spec:
           image: <acct>.dkr.ecr.us-east-2.amazonaws.com/dokimion:latest
           imagePullPolicy: Always
           ports: [ { containerPort: 80, name: http, protocol: TCP } ]  # nginx; Istio http detection
-          envFrom: [ { configMapRef: { name: dokimion-dev-config } } ]
+          envFrom: [ { configMapRef: { name: dokimion-config } } ]
           env:
             - name: AUTH_ADMIN_PASSWORD
-              valueFrom: { secretKeyRef: { name: dokimion-dev-secrets, key: AUTH_ADMIN_PASSWORD } }
+              valueFrom: { secretKeyRef: { name: dokimion-secrets, key: AUTH_ADMIN_PASSWORD } }
           readinessProbe: { httpGet: { path: /healthz, port: 80 }, initialDelaySeconds: 20, periodSeconds: 10 }
           livenessProbe:  { httpGet: { path: /healthz, port: 80 }, initialDelaySeconds: 40, periodSeconds: 20 }
           resources: { requests: { cpu: 250m, memory: 512Mi }, limits: { cpu: "1", memory: 2Gi } }
           volumeMounts: [ { name: secrets-store, mountPath: /mnt/secrets-store, readOnly: true } ]
       volumes:
         - name: secrets-store
-          csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: dokimion-dev-secrets } }
+          csi: { driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: { secretProviderClass: dokimion-secrets } }
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: dokimion, namespace: dokimion-dev }
+metadata: { name: dokimion, namespace: dokimion }
 spec:
   selector: { app: dokimion }
   ports: [ { name: http, port: 80, targetPort: 80 } ]
@@ -255,25 +255,25 @@ spec:
 > **refuses to start if a quack.properties is mounted**, so do NOT mount one here — it env-renders.
 
 ### Shared-dir entries (one file each, same as ptreg-dev)
-- `workloads/nonprod/namespaces/` → `dokimion-dev` namespace (+ `istio-injection` per platform convention).
+- `workloads/nonprod/namespaces/` → `dokimion` namespace (+ `istio-injection` per platform convention).
 - `workloads/nonprod/serviceaccounts/` → SAs `dokimion` (IRSA-annotated by CDK) and `mongodb` (plain).
 - `workloads/nonprod/networkpolicies/` → **keep our NetworkPolicy** (only `mongo-client=true` pods reach
   `tcp-mongo`); enforcement is on.
-- `workloads/nonprod/virtualservices/manifests/dokimion-dev.yaml`:
+- `workloads/nonprod/virtualservices/manifests/dokimion.yaml`:
 ```yaml
 apiVersion: networking.istio.io/v1
 kind: VirtualService
-metadata: { name: dokimion-dev, namespace: istio-system }
+metadata: { name: dokimion, namespace: istio-system }
 spec:
-  hosts: [ dokimion-dev.nonprod.aws.paratext.org ]
+  hosts: [ dokimion.nonprod.aws.paratext.org ]
   gateways: [ main-gateway ]
   http:
     - route:
-        - destination: { host: dokimion.dokimion-dev.svc.cluster.local, port: { number: 80 } }
+        - destination: { host: dokimion.dokimion.svc.cluster.local, port: { number: 80 } }
           weight: 100
 ```
-- `workloads/nonprod/dokimion-dev/argocd.yaml` → an Argo CD `Application` for the workload (copy
-  `ptreg-dev`’s), so Argo syncs `workloads/nonprod/dokimion-dev/manifests/`. (Also register in whatever
+- `workloads/nonprod/dokimion/argocd.yaml` → an Argo CD `Application` for the workload (copy
+  `ptreg-dev`’s), so Argo syncs `workloads/nonprod/dokimion/manifests/`. (Also register in whatever
   app-of-apps / `catalog` Argo uses — follow how `ptreg-dev` is wired.)
 
 ---
@@ -367,8 +367,8 @@ Cognito bypass (or an in-cluster URL that skips the ALB) plus seeding the fixtur
    role, Secrets Manager secret (PLACEHOLDER), Cognito app client + ALB rule + DNS CNAME.
 2. Set the real `AUTH_ADMIN_PASSWORD` (AES ciphertext) by hand in Secrets Manager.
 3. dokimion: push the app image to the new ECR (CI OIDC job).
-4. k8s-platform: add the Argo CD manifests + VirtualService + argocd.yaml; Argo syncs `dokimion-dev`.
-5. Browse `https://dokimion-dev.nonprod.aws.paratext.org` → Cognito → Dokimion login (admin + the hash’s password).
+4. k8s-platform: add the Argo CD manifests + VirtualService + argocd.yaml; Argo syncs `dokimion`.
+5. Browse `https://dokimion.nonprod.aws.paratext.org` → Cognito → Dokimion login (admin + the hash’s password).
 
 # Open items to confirm
 - **Priority** for `addProtectedApp` (must not collide with existing ALB listener rules).
