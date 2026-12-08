@@ -2,6 +2,8 @@
 
 **Scope:** the internal hop between the nginx load balancer and the three nginx web servers, as
 deployed in **production**. Supersedes the staging-scoped `security_hardening.md` for the prod boxes.
+**Also (added 2026-12-08):** the container image build for the EKS deployment (`deploy/Dockerfile`):
+see *Container image build (B1–B4)* below.
 
 **Live configs analyzed (fetched via SSH on port 32, 2026-07-23):**
 - Load balancer: `dokimion.psonet:/etc/nginx/sites-available/load_balancer.conf`
@@ -32,6 +34,10 @@ across `ip_hash` through the LB, and clean per-host `:80` → `:443` 301s.
 | L3 | Stray / world-readable certs on the LB | 🟡 Open — `test_staging.*` pair and `testing_languagetechnology_org.key` still `644`. **Read the ⚠️ in the L3 finding before deleting either** |
 | N1 | LB `server_name` :80 vs :443 mismatch | 🟡 Open, **downgraded — the feared breakage does not occur.** Measured 2026-07-29: the redirect fires for *both* hostnames, because the `:80` block is the LB's only one and is therefore the default server. Latent, not live |
 | L4 | Web-server config drift | ✅ Resolved |
+| B1 | Registry scan: 68 HIGH / 47 MEDIUM OS-package CVEs in the runtime image | 🟠 Fix committed (`1e84cc75`, `apt-get upgrade`), **not yet pushed**. Will be confirmed by the registry's scan of the first image built from it |
+| B2 | Move the runtime image to a newer, patched base | 🟠 Open (recommended) |
+| B3 | Nothing tells us to rebuild when the base gets security updates | 🟠 **Built 2026-12-08, not yet live**: weekly `Rebuild check` GitHub Actions workflow (`.github/workflows/rebuild-check.yml`). Goes live once pushed to **both** `main` and `master`. See the finding |
+| B4 | CI layer cache can keep a stale `apt-get upgrade` layer | 🟡 Open |
 
 ### ⚠️ Deploy-day lesson — `server_name.h` is the one file you cannot copy-paste between hosts
 
@@ -627,6 +633,100 @@ the above, but it removes a trap for whoever next adds a vhost.
 
 ---
 
+## Container image build (B1–B4), added 2026-12-08
+
+**Review input (2026-12-08):** the build hardening plan covers *scanning* images and *pinning* base
+images to exact versions, but says nothing about **acting on what the scan finds**. Recommendation:
+(1) move the image to a newer base that is patched, and (2) work with Claude to set up a notification
+that says a rebuild is needed whenever security updates land for the base. Pinning without (2) makes
+things worse, not better: a pinned base never picks up a fix unless someone bumps the pin.
+
+### 🟠 B1 — Runtime image ships unpatched OS packages: FIX COMMITTED, NOT YET VERIFIED BY REGISTRY SCAN
+The registry's scan reported **68 HIGH and 47 MEDIUM** findings in each image. All the HIGH ones are OS
+packages in the runtime base `eclipse-temurin:21-jre-jammy` (Ubuntu 22.04), across 15 packages: Kerberos
+(krb5 libs), OpenSSL, Perl, SQLite and expat. The runtime stage ran `apt-get install` but never
+`apt-get upgrade`, so the image carried whatever the base image was built with.
+
+**Measured 2026-12-08:** these were not unfixed CVEs. Inside the jammy runtime layer, `apt list
+--upgradable` showed **23 packages with pending `jammy-security` updates**, including every family the
+scan named:
+
+| Package | In image | Patched |
+|---|---|---|
+| `libkrb5-3`, `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5support0` | 1.19.2-2ubuntu0.10 | 0.12 |
+| `libssl3`, `openssl` | 3.0.2-0ubuntu1.30 | 1.31 |
+| `perl-base` | 5.34.0-3ubuntu1.10 | 1.11 |
+| `libsqlite3-0` | 3.37.2-2ubuntu0.8 | 0.10 |
+| `libexpat1` | 2.4.7-1ubuntu0.10 | 0.13 |
+
+(plus glibc, ncurses, nghttp2, SASL, `login`/`passwd`, `ca-certificates`).
+
+**Fix (`1e84cc75`):** `apt-get upgrade -y --no-install-recommends` in the runtime stage. Checked on a
+local build: `apt list --upgradable` = 0, all five families above at the patched versions, `nginx -t`
+passes, Java 21 runs. Removing `curl` doesn't help: the Temurin base image includes it.
+**Still to do:** push, then check the registry's scan of the new image. Target: **0 HIGH with a fix
+available.**
+
+### 🟠 B2 — Move to a newer, patched base: OPEN (recommended)
+`apt-get upgrade` patches the packages, but the image is still on Ubuntu 22.04, which gets fewer fixes
+over time. Candidate: **`eclipse-temurin:21-jre-noble`** (Ubuntu 24.04 LTS). A test build of the runtime
+layer on noble had 0 pending updates after `apt-get upgrade`.
+**Cost and risk:** nginx goes from 1.18 to 1.24, and some libraries are renamed (`libssl3t64` and
+others). `deploy/container/nginx.conf` needs a re-check, and the CI Selenium E2E suite must pass before
+the change ships.
+**Keep `apt-get upgrade` after the move as well.** A new base only resets the clock.
+
+### 🔴 B3 — No signal to rebuild when the base gets security updates: OPEN (recommended): the gap in the plan
+Today a fix only reaches production if someone happens to rebuild. Scan on push reports problems only
+when an image is pushed, so an image that isn't rebuilt keeps getting older without anyone being told.
+**Recommendation:** set up, with Claude, a scheduled check that tells us a rebuild is needed. Each run:
+1. **Base moved:** compare the digest that `eclipse-temurin:21-jre-<release>` resolves to now with the
+   one the deployed image was built from (record it as an image label at build time).
+2. **Updates pending:** run `apt-get update && apt list --upgradable` inside the currently deployed image
+   (the B1 check). A non-zero count of `-security` updates means a rebuild is due.
+3. **Scan says fixable:** read the latest registry scan for the deployed image and count HIGH/CRITICAL
+   findings *that have a fixed version*.
+
+If any of the three fires, send a notification (a GitHub issue, or a message to the team channel) naming
+the packages and CVEs, so a rebuild gets started. Claude can run this as a scheduled cloud task or as a
+`schedule:` GitHub Actions workflow. A daily or weekly cadence is enough; Ubuntu security updates arrive
+a few times a month.
+**If base images get pinned to digests,** this check is what bumps the pin. Pinning without it freezes
+the CVEs in place.
+**Acceptance:** an Ubuntu security update for a package in the image produces a notification within one
+check cycle, and the rebuilt image's registry scan shows 0 fixable HIGH findings.
+
+> **Implemented 2026-12-08 as a scheduled GitHub Actions workflow, not a Claude cloud task.** A cloud
+> task has no AWS credentials, so it couldn't pull the deployed image or read the registry scan. In
+> GitHub Actions the check uses the same OIDC role as CI.
+> - `.github/workflows/rebuild-check.yml` runs **Mondays 13:00 UTC**. Like `release.yml`, the file
+>   must be on **both branches**. GitHub runs schedules only from the default branch (`master`), but
+>   the AWS OIDC trust only accepts `main`. So the `master` copy starts the workflow on `main` and
+>   fails if that run fails.
+> - `.github/scripts/rebuild-check.sh` checks the **newest `v*` image in ECR** (the deployed one) for
+>   all three signals: base rebuilt after the push, pending `-security` updates inside the image,
+>   and HIGH/CRITICAL scan findings with a fix available (that last one only with ECR enhanced
+>   scanning; basic scanning doesn't report fix availability, so its counts are shown but don't
+>   fail the run).
+> - **Notification = email from GitHub.** A rebuild-needed result fails the scheduled run. GitHub
+>   emails a failed scheduled run to whoever **last changed its cron line on `master`**, so that
+>   person must have Actions failure emails turned on in their GitHub notification settings. The
+>   run summary lists the packages.
+> - **Tested locally (2026-12-08):** a freshly built image passes. The raw jammy base image with an
+>   old push date fails on both "base moved" and "23 security updates pending". The scan-parsing
+>   `jq` filters and the AWS steps are untested until the first run on GitHub. If the role lacks
+>   `ecr:DescribeImageScanFindings` or pull permissions, the run says so in a warning or error.
+> - **Rebuilding still needs B4.** Otherwise CI's layer cache can reuse the old upgrade layer.
+
+### 🟡 B4 — CI layer cache can keep a stale `apt-get upgrade` layer: OPEN
+`.github/workflows/ci.yml` builds with `cache-from: type=gha` and no `pull: true`. The `apt-get
+upgrade` layer is cached by its command text, so later builds reuse the old, unpatched layer until the
+base image digest changes. A rebuild started by B3 would then change nothing.
+**Fix:** `pull: true` on both `docker/build-push-action` steps, plus `no-cache: true` (or a build arg
+that busts the cache) on rebuilds started by B3.
+
+---
+
 ## Priority
 
 | # | Severity | Item | Status | Effort |
@@ -643,6 +743,14 @@ the above, but it removes a trap for whoever next adds a vhost.
 | L3 | Low | `chmod 600` the client-facing key; verify `test_staging.*` against the **running** config before deleting anything (see the ⚠️ in the finding) | Open | Low |
 | N1 | Low | Align LB `server_name` between :80 and :443 | Open — **downgraded**, redirect verified working for both hostnames 2026-07-29; latent not live | Low |
 | L4 | — | Web-server config drift | ✅ Resolved | — |
+| B1 | High | `apt-get upgrade` in the runtime stage (clears the 68 HIGH OS-package CVEs) | Committed `1e84cc75`; confirm with the registry scan after push | — |
+| B3 | High | Scheduled check that says when to rebuild (base moved / pending `-security` updates / fixable scan findings) | Built 2026-12-08 (`rebuild-check.yml`); live once pushed to `main` **and** `master` | — |
+| B4 | Medium | `pull: true` (+ cache-bust on rebuilds started by B3) in CI image builds | Open | Trivial |
+| B2 | Medium | Move runtime base to `eclipse-temurin:21-jre-noble` | Open (recommended); needs nginx 1.24 check + E2E | Medium |
+
+**Container image (2026-12-08):** push B1, then do B4 + B3 together. B3 is the item the build plan
+was missing: without it, scanning only reports problems and pinning makes them last. B2 can follow
+once E2E passes on noble.
 
 **Act first on H1 + H2** — they harden the LB→web channel itself and H2 is a two-minute `chmod`. Then
 M1/M2 (both low-effort, real exposure). The L/N items are hygiene.
