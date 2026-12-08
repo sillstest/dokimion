@@ -1,0 +1,127 @@
+name: Rebuild check
+
+# B3 in security_hardening_production.md: tells us when the DEPLOYED image (newest v* tag in ECR)
+# needs a rebuild because its base image or OS packages have security fixes it doesn't have. The run
+# FAILS when a rebuild is needed; see .github/scripts/rebuild-check.sh for the three signals.
+#
+# Two-branch setup, same reason as release.yml: GitHub runs schedules only from the default branch
+# (master), but AWS's OIDC trust only accepts runs on refs/heads/main. So this file is on BOTH branches:
+#   - on master, the weekly schedule runs `trigger`, which starts this workflow on main and fails if
+#     that run fails. GitHub emails a failed scheduled run to whoever last changed the cron line
+#     below on master, so that person is who gets told.
+#   - on main, `check` does the work (manually: "Run workflow", "Use workflow from" = main).
+
+on:
+  schedule:
+    - cron: '0 13 * * 1'   # Mondays 13:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rebuild-check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    if: github.event_name == 'schedule' && github.repository == 'sillstest/dokimion'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write   # start a workflow_dispatch run (allowed with GITHUB_TOKEN) and watch it
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Run the check on main and wait for it
+        run: |
+          start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run rebuild-check.yml --ref main
+          id=""
+          for _ in $(seq 30); do
+            sleep 10
+            id=$(gh run list --workflow rebuild-check.yml --branch main --event workflow_dispatch \
+                   --limit 5 --json databaseId,createdAt \
+                   --jq "[.[] | select(.createdAt >= \"$start\")] | last | .databaseId // empty")
+            [ -n "$id" ] && break
+          done
+          [ -n "$id" ] || { echo "::error::the check run on main never started"; exit 1; }
+          url="https://github.com/${GH_REPO}/actions/runs/${id}"
+          echo "Check run on main: $url" >> "$GITHUB_STEP_SUMMARY"
+          if ! gh run watch "$id" --exit-status --interval 30 >/dev/null; then
+            echo "::error::Rebuild needed (or the check failed): $url"
+            exit 1
+          fi
+
+  check:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sillstest/dokimion'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-2
+      ECR_REPOSITORY: dokimion
+      ROLE_ARN: arn:aws:iam::564602190916:role/github-actions-dokimion-ecr-push
+    steps:
+      - name: Refuse refs other than main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this from main (Use workflow from: main); AWS's OIDC trust refuses ${GITHUB_REF}."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Find the deployed image (newest v* tag; newest image if none)
+        id: img
+        run: |
+          aws ecr describe-images --repository-name "$ECR_REPOSITORY" --filter tagStatus=TAGGED \
+            --output json > images.json
+          pick=$(jq -c '[.imageDetails[] | select(any(.imageTags[]; startswith("v")))]
+                        | sort_by(.imagePushedAt) | last' images.json)
+          if [ "$pick" = "null" ]; then
+            echo "::warning::no v* release in ECR; checking the newest image instead"
+            pick=$(jq -c '.imageDetails | sort_by(.imagePushedAt) | last' images.json)
+          fi
+          [ "$pick" != "null" ] || { echo "::error::no images in $ECR_REPOSITORY"; exit 2; }
+          tag=$(jq -r '(.imageTags | map(select(startswith("v"))) | sort | last) // .imageTags[0]' <<<"$pick")
+          {
+            echo "tag=$tag"
+            echo "digest=$(jq -r .imageDigest <<<"$pick")"
+            echo "pushed=$(jq -r .imagePushedAt <<<"$pick")"
+            echo "ref=${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Read the runtime base image from deploy/Dockerfile
+        id: base
+        run: |
+          base=$(awk 'toupper($1)=="FROM" && tolower($3)=="as" && $4=="runtime" {print $2}' deploy/Dockerfile)
+          [ -n "$base" ] || { echo "::error::no 'FROM <image> AS runtime' in deploy/Dockerfile"; exit 2; }
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Pull the deployed image
+        run: docker pull -q "${{ steps.img.outputs.ref }}"
+
+      - name: Fetch registry scan findings (best effort)
+        run: |
+          aws ecr describe-image-scan-findings --repository-name "$ECR_REPOSITORY" \
+            --image-id imageDigest="${{ steps.img.outputs.digest }}" --output json > scan.json \
+            || { echo "::warning::could not read scan findings (none yet, or no permission)"; : > scan.json; }
+
+      - name: Rebuild check
+        env:
+          IMAGE: ${{ steps.img.outputs.ref }}
+          PUSHED_AT: ${{ steps.img.outputs.pushed }}
+          BASE: ${{ steps.base.outputs.base }}
+          SCAN_JSON: scan.json
+        run: .github/scripts/rebuild-check.sh
