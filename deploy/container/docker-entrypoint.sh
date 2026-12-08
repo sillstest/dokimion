@@ -48,8 +48,12 @@ PROPS=/etc/dokimion/quack.properties
 TURN=/etc/dokimion/cloudflareTurnstile.properties
 
 # This image generates its config from the baked template + env at startup. Mounting a pre-filled
-# quack.properties is NOT supported: if one is present, refuse to start (don't silently use it).
-if [ -f "$PROPS" ]; then
+# quack.properties is NOT supported: if one is mounted, refuse to start (don't silently use it, and
+# don't overwrite the host's file). A file merely left over from an earlier start of this same
+# container (`docker restart` / `docker start` keep the writable layer) is fine: it is re-rendered
+# from the current env below, so its old contents are never used.
+is_mountpoint() { awk -v p="$1" '$5 == p { found = 1 } END { exit !found }' /proc/self/mountinfo; }
+if is_mountpoint "$PROPS"; then
   echo "ERROR: $PROPS already exists (a config file was mounted into the container)." >&2
   echo "       This image renders its config from /opt/dokimion/quack.properties.tmpl + env vars" >&2
   echo "       at startup; mounting a quack.properties is not supported. Remove the mount and pass" >&2
@@ -81,15 +85,33 @@ echo "[entrypoint] rendered $PROPS from env (mongo.uri set: $([ -n "$MONGO_URI" 
 printf 'app.secret=%s\n' "${QUACK_TURNSTILE_SECRET}" > "$TURN"
 chmod 600 "$TURN"
 
-# nginx in the background; if it dies, take the pod down so Kubernetes restarts it
+# Run nginx and the app side by side and supervise both from this shell: if EITHER exits, stop the
+# other and exit, so the container dies and Kubernetes restarts it. (Only this shell can `wait` on
+# them -- a watcher in a subshell cannot, and once the shell `exec`s java nobody reaps nginx.)
+# tini (PID 1) delivers SIGTERM/SIGINT to this shell; the trap passes them on to both.
 nginx -g 'daemon off;' &
 NGINX_PID=$!
-( wait "$NGINX_PID"; echo "[entrypoint] nginx exited"; kill -TERM 1 2>/dev/null ) &
-
-exec java \
+java \
   -Dspring.hazelcast.enable="${SPRING_HAZELCAST_ENABLE:-false}" \
   ${JAVA_OPTS:--Xms512m -Xmx2g -XX:+UseG1GC -XX:MaxMetaspaceSize=512m} \
   -Xbootclasspath/a:/etc/dokimion \
   -jar /opt/dokimion/lib/jetty-runner.jar \
   --port 8080 \
-  /opt/dokimion/quack.war
+  /opt/dokimion/quack.war &
+JAVA_PID=$!
+
+stop_all() { kill -TERM "$JAVA_PID" "$NGINX_PID" 2>/dev/null || true; }
+trap stop_all TERM INT
+
+set +e
+wait -n -p EXITED "$NGINX_PID" "$JAVA_PID"   # returns when one exits, or early on a trapped signal
+rc=$?
+case "${EXITED:-}" in
+  "$NGINX_PID") echo "[entrypoint] nginx exited ($rc); stopping the app" >&2 ;;
+  "$JAVA_PID")  echo "[entrypoint] app exited ($rc); stopping nginx" >&2 ;;
+esac
+stop_all
+wait "$JAVA_PID" 2>/dev/null; java_rc=$?
+[ "${EXITED:-}" = "$JAVA_PID" ] || rc=$java_rc   # report the app's status unless it already exited
+wait "$NGINX_PID" 2>/dev/null
+exit "$rc"
