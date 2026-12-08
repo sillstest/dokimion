@@ -32,7 +32,10 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 # ---- Stage 3: runtime — JRE 21 + nginx --------------------------------------
 FROM eclipse-temurin:21-jre-jammy AS runtime
+# apt-get upgrade pulls in Ubuntu security fixes newer than the base image (krb5, OpenSSL,
+# perl-base, SQLite, expat, glibc, ...); without it the registry scan reports them as HIGH.
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends nginx gettext-base tini curl \
  && rm -rf /var/lib/apt/lists/* \
  && rm -f /etc/nginx/sites-enabled/default
