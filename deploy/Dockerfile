@@ -21,6 +21,8 @@ ARG UI_ENV=test
 COPY config/common/.env_${UI_ENV} ./.env
 # tinymce core is committed under ui/src/public/tinymce; CRA copies public/ -> build/, so
 # /tinymce/tinymce.min.js is served without any node_modules copy.
+# No source maps in the served build: they would hand anyone the readable UI source.
+ENV GENERATE_SOURCEMAP=false
 RUN NODE_OPTIONS=--openssl-legacy-provider npm run build
 
 # ---- Stage 2: quack.war + jetty-runner (JDK 21, whole reactor except ui) -----
