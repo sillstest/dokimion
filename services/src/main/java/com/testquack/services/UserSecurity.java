@@ -25,9 +25,6 @@ public class UserSecurity {
                           String                   loginId) {
      User user = (User)userRepository.findOne(organizationId, projectId, loginId);
 
-System.out.println("allowUserReadRequest - user: " + user);
-System.out.flush();
-
      Role userRole = translateRoleFormat(user.getRole());
 
      List<RoleCapability> roleCapList = roleCapRepository.find(
