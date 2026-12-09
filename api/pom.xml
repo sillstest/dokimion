@@ -23,14 +23,9 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>launcher</artifactId>
         </dependency>
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>smith-launcher</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>${project.groupId}</groupId>
-            <artifactId>s3-storage</artifactId>
-        </dependency>
+        <!-- smith-launcher and s3-storage are no longer packaged: unused by the deployed config
+             (storage.provider=MongoStorage; no Smith launcher configured), and they brought Camel 3.6,
+             AWS SDK v1 and ion-java (no fix) into the WAR. Re-add here to bring them back. -->
 
         <!-- Jersey + Spring -->
         <dependency>
@@ -156,11 +151,9 @@
             <artifactId>jaxrs-ws-auth</artifactId>
         </dependency>
 
-        <!-- Cognito Auth -->
-        <dependency>
-            <groupId>ru.greatbit.whoru</groupId>
-            <artifactId>cognito-auth-provider</artifactId>
-        </dependency>
+        <!-- Cognito Auth (ru.greatbit.whoru:cognito-auth-provider) removed: the deployed auth provider
+             is DbAuthProvider, nothing references it, and it brought netty 4.1.66 and AWS SDK v2 into
+             the WAR. SSO (NONPROD_PLATFORM_MIGRATION.md Part 4) is planned as a new provider. -->
 
         <!--Swagger-->
         <dependency>
