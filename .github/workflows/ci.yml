@@ -155,6 +155,37 @@ jobs:
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.tag }}
           cache-from: type=gha
 
+      # ECR scans every pushed image (imageScanOnPush). Wait for that scan and put its results in the
+      # job summary. Needs ecr:DescribeImageScanFindings on the role; without it this warns, and the
+      # push still succeeds. SCAN_FAIL_ON (e.g. CRITICAL or CRITICAL,HIGH) makes matching findings
+      # fail the job; empty = report only.
+      - name: Registry scan results
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.tag }}
+          SCAN_FAIL_ON: ''
+        run: |
+          get() { aws ecr describe-image-scan-findings --repository-name "$ECR_REPOSITORY" \
+                    --image-id imageTag="$TAG" --output json > scan.json 2> scan.err; }
+          status=""
+          for _ in $(seq 60); do                      # up to ~10 min
+            if get; then
+              status=$(jq -r '.imageScanStatus.status // empty' scan.json)
+              case "$status" in COMPLETE|ACTIVE|FAILED|UNSUPPORTED_IMAGE|FINDINGS_UNAVAILABLE) break ;; esac
+            elif grep -q AccessDenied scan.err; then
+              echo "::warning::The CI role can't read ECR scan results. Add ecr:DescribeImageScanFindings for the $ECR_REPOSITORY repo to github-actions-dokimion-ecr-push (k8s-platform CDK)."
+              exit 0
+            elif ! grep -q ScanNotFoundException scan.err; then
+              echo "::warning::Could not read scan results: $(cat scan.err)"; exit 0
+            fi
+            sleep 10
+          done
+          case "$status" in
+            COMPLETE|ACTIVE) python3 .github/scripts/ecr-scan-report.py scan.json "$IMAGE" "$SCAN_FAIL_ON" ;;
+            "") echo "::warning::No scan result for $TAG after 10 minutes" ;;
+            *)  echo "::warning::ECR scan status for $TAG: $status $(jq -r '.imageScanStatus.description // empty' scan.json)" ;;
+          esac
+
       - name: Summary
         run: |
           echo "Image: ${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${{ steps.tag.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
