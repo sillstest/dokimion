@@ -290,6 +290,18 @@ spec:
   `github-actions-dokimion-ecr-push` via OIDC and pushes `dokimion:latest`/`:${sha}` to the new ECR repo
   (replaces the local `push-image.sh` for this cluster). This is exactly the ptreg `ci.yml` pattern.
 
+### Runtime image on Ubuntu 24.04 (`7f0e2ec3`, 2026-12-09)
+> **Move the runtime image to Ubuntu 24.04 (eclipse-temurin:21-jre-noble)**
+>
+> On jammy, apt-get upgrade left 76 OS advisories (none high) that 22.04
+> cannot fix; several are fixed only in 24.04. On noble: 97 source packages
+> instead of 119, 47 advisories, none high, none with a pending fix.
+>
+> nginx 1.18 -> 1.24 and bash 5.1 -> 5.2. Verified locally: nginx -t,
+> app up against Mongo (healthz/UI 200, session 401, login 200/401),
+> docker stop (143), restart, and nginx-crash supervision.
+> The weekly rebuild check reads the base from this file, so it follows.
+
 ---
 
 # Part 4 — SSO sign-in (app-side, after go-live)
