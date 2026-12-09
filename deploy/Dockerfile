@@ -30,10 +30,11 @@ COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -q -DskipTests -pl '!ui' clean package
 
-# ---- Stage 3: runtime — JRE 21 + nginx --------------------------------------
-FROM eclipse-temurin:21-jre-jammy AS runtime
+# ---- Stage 3: runtime — JRE 21 + nginx on Ubuntu 24.04 (noble) ---------------
+FROM eclipse-temurin:21-jre-noble AS runtime
 # apt-get upgrade pulls in Ubuntu security fixes newer than the base image (krb5, OpenSSL,
 # perl-base, SQLite, expat, glibc, ...); without it the registry scan reports them as HIGH.
+# Keep it even on a fresh base: a new base only resets the clock.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends nginx gettext-base tini curl \

@@ -6,7 +6,7 @@
 #
 #   IMAGE      image to examine, already pulled (e.g. <ecr>/dokimion:v1.22.0)
 #   PUSHED_AT  when IMAGE was pushed (ISO-8601), i.e. roughly when it was built
-#   BASE       the runtime base image ref from deploy/Dockerfile (e.g. eclipse-temurin:21-jre-jammy)
+#   BASE       the runtime base image ref from deploy/Dockerfile (e.g. eclipse-temurin:21-jre-noble)
 #   SCAN_JSON  optional: output of `aws ecr describe-image-scan-findings` for IMAGE
 #
 # Signals (any one => rebuild needed):
