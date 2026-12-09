@@ -76,13 +76,13 @@
         <spring.version>5.3.39</spring.version>
         <spring.data.version>3.3.0</spring.data.version>
         <httpclient.version>4.5.2</httpclient.version>
-        <!-- Java 21: 2.8.5 (2016) is JDK-16+ risky. 2.12.7 is JDK-21-safe AND still carries the
-             deprecated PropertyNamingStrategy.PASCAL_CASE_TO_CAMEL_CASE constant that Camel 3.6's
-             jackson integration references (removed by 2.13+, which is why 2.17 broke at runtime). -->
-        <jackson.version>2.12.7</jackson.version>
+        <!-- 2.18.x: fixes the 2.12.7 CVEs (CVE-2025-52999, CVE-2022-42003/42004, ...). It was held at
+             2.12.7 only because Camel 3.6 (smith-launcher) referenced a constant removed in 2.13; Camel
+             is no longer in the WAR. -->
+        <jackson.version>2.18.12</jackson.version>
         <jetty.port>9999</jetty.port>
         <jetty.version>9.4.35.v20201120</jetty.version>
-        <sl4j.version>1.7.22</sl4j.version>
+        <sl4j.version>1.7.36</sl4j.version>
         <hazelcast.version>5.3.0</hazelcast.version>
         <camel.version>3.6.0</camel.version>
         <camel.aws.version>2.25.2</camel.aws.version>
@@ -298,6 +298,17 @@
                 <groupId>ru.greatbit.whoru</groupId>
                 <artifactId>auth</artifactId>
                 <version>${whoru.version}</version>
+                <exclusions>
+                    <!-- brings log4j 1.2.17; we bind slf4j to reload4j instead -->
+                    <exclusion>
+                        <groupId>org.slf4j</groupId>
+                        <artifactId>slf4j-log4j12</artifactId>
+                    </exclusion>
+                    <exclusion>
+                        <groupId>log4j</groupId>
+                        <artifactId>log4j</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
             <dependency>
                 <groupId>ru.greatbit.whoru</groupId>
@@ -461,12 +472,12 @@
             <dependency>
                 <groupId>commons-io</groupId>
                 <artifactId>commons-io</artifactId>
-                <version>2.5</version>
+                <version>2.22.0</version>
             </dependency>
             <dependency>
                 <groupId>com.google.guava</groupId>
                 <artifactId>guava</artifactId>
-                <version>28.1-jre</version>
+                <version>33.8.0-jre</version>
             </dependency>
 
 
@@ -509,9 +520,18 @@
                 <version>${sl4j.version}</version>
             </dependency>
             <dependency>
+                <!-- slf4j-reload4j = slf4j binding for reload4j, the maintained drop-in fork of log4j 1.2.17
+                     (fixes CVE-2019-17571, CVE-2021-4104, CVE-2022-23302/23305/23307, CVE-2023-26464).
+                     Existing log4j.properties files keep working. -->
                 <groupId>org.slf4j</groupId>
-                <artifactId>slf4j-log4j12</artifactId>
+                <artifactId>slf4j-reload4j</artifactId>
                 <version>${sl4j.version}</version>
+            </dependency>
+            <dependency>
+                <!-- slf4j-reload4j 1.7.36 brings reload4j 1.2.19; pin the latest -->
+                <groupId>ch.qos.reload4j</groupId>
+                <artifactId>reload4j</artifactId>
+                <version>1.2.27</version>
             </dependency>
 
             <!-- Camel -->
