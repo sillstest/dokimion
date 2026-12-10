@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # Dokimion — single all-in-one image for EKS: nginx serves the React build and proxies /api to
-# jetty-runner + quack.war (:8080). JDK 21. quack.properties is rendered at startup from env
+# Jetty 12 (lib/dokimion-server.jar) + quack.war (:8080). JDK 21. quack.properties is rendered at startup from env
 # (docker-entrypoint.sh) — nothing sensitive is baked in.
 #
 # Build from the repo root (BuildKit):
@@ -25,7 +25,7 @@ COPY config/common/.env_${UI_ENV} ./.env
 ENV GENERATE_SOURCEMAP=false
 RUN NODE_OPTIONS=--openssl-legacy-provider npm run build
 
-# ---- Stage 2: quack.war + jetty-runner (JDK 21, whole reactor except ui) -----
+# ---- Stage 2: quack.war + dokimion-server.jar (JDK 21, whole reactor except ui) -----
 FROM maven:3.9-eclipse-temurin-21 AS war
 WORKDIR /src
 COPY . .

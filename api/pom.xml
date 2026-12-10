@@ -29,8 +29,8 @@
 
         <!-- Jersey + Spring -->
         <dependency>
-            <groupId>javax.servlet</groupId>
-            <artifactId>javax.servlet-api</artifactId>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -43,15 +43,15 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- Java 21/Jersey 2.41: provides the Bean Validation provider (hibernate-validator, javax)
-             that Jersey 2.25.1 used to pull transitively; needed by Spring's LocalValidatorFactoryBean. -->
+        <!-- provides the Bean Validation provider (hibernate-validator 8, jakarta) that Spring's
+             LocalValidatorFactoryBean needs. -->
         <dependency>
             <groupId>org.glassfish.jersey.ext</groupId>
             <artifactId>jersey-bean-validation</artifactId>
         </dependency>
         <dependency>
             <groupId>org.glassfish.jersey.ext</groupId>
-            <artifactId>jersey-spring5</artifactId>
+            <artifactId>jersey-spring6</artifactId>
             <exclusions>
                 <exclusion>
                     <artifactId>spring-web</artifactId>
@@ -131,50 +131,29 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <dependency>
-            <groupId>javax.el</groupId>
-            <artifactId>javax.el-api</artifactId>
-            <version>2.2.5</version>
-        </dependency>
 
         <!-- Authentication -->
         <dependency>
-            <groupId>ru.greatbit.whoru</groupId>
-            <artifactId>auth</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>whoru-auth</artifactId>
         </dependency>
         <dependency>
-            <groupId>ru.greatbit.whoru</groupId>
-            <artifactId>hazelcast-session-provider</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>whoru-hazelcast-session-provider</artifactId>
         </dependency>
         <dependency>
-            <groupId>ru.greatbit.whoru</groupId>
-            <artifactId>jaxrs-ws-auth</artifactId>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>whoru-jaxrs-ws-auth</artifactId>
         </dependency>
 
         <!-- Cognito Auth (ru.greatbit.whoru:cognito-auth-provider) removed: the deployed auth provider
              is DbAuthProvider, nothing references it, and it brought netty 4.1.66 and AWS SDK v2 into
              the WAR. SSO (NONPROD_PLATFORM_MIGRATION.md Part 4) is planned as a new provider. -->
 
-        <!--Swagger-->
         <dependency>
-            <groupId>io.swagger</groupId>
-            <artifactId>swagger-jersey2-jaxrs</artifactId>
-            <exclusions>
-                <!-- Java 21: swagger-core 1.5.10 drags in the stale Bean Validation 1.1 API
-                     (javax.validation:validation-api:1.1.0.Final), which collides on the javax.validation
-                     namespace with the BV 2.0 API (jakarta.validation-api:2.0.2) that hibernate-validator
-                     6.2.5 needs. Exclude the old one so only BV 2.0 is on the classpath. -->
-                <exclusion>
-                    <groupId>javax.validation</groupId>
-                    <artifactId>validation-api</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-
-        <dependency>
-            <groupId>com.sun.mail</groupId>
-	    <artifactId>javax.mail</artifactId>
-            <version>1.6.2</version>
+            <!-- Jakarta Mail 2.1 implementation (jakarta.mail.*) -->
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
         </dependency>
 
 	<!-- Utils -->
@@ -256,8 +235,9 @@
                 <artifactId>maven-compiler-plugin</artifactId>
             </plugin>
             <plugin>
-                <groupId>org.eclipse.jetty</groupId>
-                <artifactId>jetty-maven-plugin</artifactId>
+                <!-- local development: mvn jetty:run (Jetty 12, ee10) -->
+                <groupId>org.eclipse.jetty.ee10</groupId>
+                <artifactId>jetty-ee10-maven-plugin</artifactId>
                 <version>${jetty.version}</version>
                 <configuration>
                     <webApp>
@@ -268,29 +248,7 @@
                     </httpConnector>
                     <stopPort>9847</stopPort>
                     <stopKey>quackstop</stopKey>
-                    <jvmArgs>
-                        -Xmx2048m
-                        -XX:MaxPermSize=512m
-                    </jvmArgs>
-                    <goal>run-forked</goal>
                 </configuration>
-                <dependencies>
-                    <dependency>
-                        <groupId>org.eclipse.jetty</groupId>
-                        <artifactId>jetty-continuation</artifactId>
-                        <version>${jetty.version}</version>
-                    </dependency>
-                    <dependency>
-                        <groupId>org.eclipse.jetty</groupId>
-                        <artifactId>jetty-servlet</artifactId>
-                        <version>${jetty.version}</version>
-                    </dependency>
-                    <dependency>
-                        <groupId>org.eclipse.jetty.websocket</groupId>
-                        <artifactId>websocket-server</artifactId>
-                        <version>${jetty.version}</version>
-                    </dependency>
-                </dependencies>
             </plugin>
         </plugins>
     </build>

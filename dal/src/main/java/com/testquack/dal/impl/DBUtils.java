@@ -12,7 +12,6 @@ import org.springframework.data.mongodb.core.mapreduce.MapReduceResults;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Component;
-import ru.greatbit.utils.serialize.JsonSerializer;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -48,7 +47,7 @@ public class DBUtils {
         for (Document document : mapReduce(entityClass, collectionName, mapFileName, reduceFileName, filter)) {
             if (document != null && document.get("_id") != null && document.get("value") != null) {
                 result.put(document.get("_id").toString(),
-                        JsonSerializer.unmarshal(((Document) document.get("value")).toJson(), t));
+                        JaxbJson.unmarshal(((Document) document.get("value")).toJson(), t));
             }
         }
         return result;

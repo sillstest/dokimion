@@ -1,6 +1,6 @@
 package com.testquack.beans;
 
-import javax.xml.bind.annotation.XmlElement;
+import jakarta.xml.bind.annotation.XmlElement;
 import java.util.HashMap;
 import java.util.Map;
 

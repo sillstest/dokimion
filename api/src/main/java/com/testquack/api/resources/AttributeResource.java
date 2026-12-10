@@ -6,7 +6,7 @@ import com.testquack.services.BaseService;
 import org.springframework.beans.factory.annotation.Autowired;
 import ru.greatbit.whoru.jaxrs.Authenticable;
 
-import javax.ws.rs.*;
+import jakarta.ws.rs.*;
 
 @Authenticable
 @Path("/{projectId}/attribute")
