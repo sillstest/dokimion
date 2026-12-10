@@ -3,7 +3,7 @@ package com.testquack.api.utils;
 import com.testquack.beans.Filter;
 import com.testquack.beans.Order;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
 
 public class FilterUtils {

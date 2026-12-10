@@ -13,7 +13,6 @@ import com.testquack.beans.TrackerProject;
 import com.testquack.services.BaseService;
 import com.testquack.services.TestCaseService;
 import com.testquack.services.errors.EntityValidationException;
-import io.swagger.annotations.ApiParam;
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,21 +20,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import ru.greatbit.whoru.jaxrs.Authenticable;
 import org.json.*;
 
-import io.swagger.annotations.ApiOperation;
-import io.swagger.annotations.ApiParam;
-import io.swagger.annotations.ApiResponse;
-import io.swagger.annotations.ApiResponses;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.ws.rs.*;
-import javax.ws.rs.core.MediaType;
-import javax.ws.rs.core.Response;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.*;
 
 import static java.lang.String.format;
-import static javax.ws.rs.core.Response.serverError;
+import static jakarta.ws.rs.core.Response.serverError;
 
 @Authenticable
 @Path("/{projectId}/testcase")
@@ -58,13 +53,13 @@ public class TestCaseResource extends BaseCrudResource<TestCase> {
         if (filter.getFields().containsKey("groups")){
             filter.getFields().remove("groups");
         }
-        
+
         return filter;
     }
 
     @GET
     @Path("/tree")
-    public TestCaseTree findFilteredTree(@ApiParam(value = "Project Id", required = true) @PathParam("projectId") String projectId) {
+    public TestCaseTree findFilteredTree(@PathParam("projectId") String projectId) {
 System.out.println("TestCaseResource::findFiltered - projectId: " + projectId);
 System.out.flush();
 
@@ -87,14 +82,8 @@ System.out.flush();
 
     @GET
     @Path("/{testcaseId}")
-    @ApiOperation(value = "Find entity by id", notes = "")
-    @ApiResponses(value = {
-            @ApiResponse(code = 400, message = "Entity not found"),
-            @ApiResponse(code = 403, message = "Access denied to the entity"),
-            @ApiResponse(code = 200, message = "Successful operation")
-    })
-    public TestCase findOne(@ApiParam(value = "Project Id", required = true) @PathParam("projectId") String projectId,
-            @ApiParam(value = "TestCase Id", required = true) @PathParam("testcaseId") String testcaseId) {
+    public TestCase findOne(@PathParam("projectId") String projectId,
+            @PathParam("testcaseId") String testcaseId) {
 
         return getService().findOne(getUserSession(), projectId, testcaseId);
 
@@ -347,7 +336,7 @@ System.out.flush();
         for (TestCase testcase : testcasesList) {
            TestCase tc = service.lockTestCase(getUserSession(), projectId, 
               testcase.getId());
-   
+
            String status="";
            if (tc != null) {
               status = "OK";
@@ -390,7 +379,7 @@ System.out.flush();
         for (TestCase testcase : testcasesList) {
            TestCase tc = service.unlockTestCase(getUserSession(), projectId, 
               testcase.getId());
-   
+
            String status="";
            if (tc != null) {
               status = "OK";
@@ -534,15 +523,15 @@ return tc;
                 getService().getMongoPassword(),
                 getService().getMongoDBName(),
                 projectId) == false) {
-                                        
+
             System.out.println("TestCaseResource::suggestProjects: checkProjectId returned FALSE - did NOT find project id");
             System.out.flush();
-                                        
-                                        
+
+
             List<TrackerProject>  list_tp = null;
             return list_tp;
         }
-                                                                    
+
         return service.suggestProjects(request, getUserSession(), projectId, text);
     }
 
@@ -555,11 +544,11 @@ return tc;
                 getService().getMongoPassword(),
                 getService().getMongoDBName(),
                 projectId) == false) {
-                                        
+
             System.out.println("TestCaseResource::getProjects: checkProjectId returned FALSE - did NOT find project id");
             System.out.flush();
-                                        
-                                        
+
+
             List<TrackerProject>  list_tp = null;
             return list_tp;
         }
@@ -592,11 +581,11 @@ return tc;
                 getService().getMongoPassword(),
                 getService().getMongoDBName(),
                 projectId) == false) {
-                                                            
+
             System.out.println("TestCaseResource::getProjects: v returned FALSE - did NOT find project id");
             System.out.flush();
-                                                            
-                                                            
+
+
             TestCase tc = null;
             return tc;
         }
@@ -606,11 +595,11 @@ return tc;
                 getService().getMongoDBName(),
                 projectId,
                 testcaseId) == false) {
-                                                            
+
             System.out.println("TestCaseResource::cloneTestCase: checkTestCaseId returned FALSE - did NOT find testcase id");
             System.out.flush();
-                                                            
-                                                            
+
+
             TestCase tc = null;
             return tc;
         }

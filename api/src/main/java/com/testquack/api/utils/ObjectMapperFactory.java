@@ -7,10 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.introspect.JacksonAnnotationIntrospector;
 import com.fasterxml.jackson.databind.type.TypeFactory;
-import com.fasterxml.jackson.module.jaxb.JaxbAnnotationIntrospector;
+import com.fasterxml.jackson.module.jakarta.xmlbind.JakartaXmlBindAnnotationIntrospector;
 
-import javax.ws.rs.ext.ContextResolver;
-import javax.ws.rs.ext.Provider;
+import jakarta.ws.rs.ext.ContextResolver;
+import jakarta.ws.rs.ext.Provider;
 
 @Provider
 public class ObjectMapperFactory implements ContextResolver<ObjectMapper> {
@@ -22,7 +22,7 @@ public class ObjectMapperFactory implements ContextResolver<ObjectMapper> {
         result.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         result.setSerializationInclusion(JsonInclude.Include.NON_NULL);
         result.setAnnotationIntrospector(AnnotationIntrospector.pair(
-                new JaxbAnnotationIntrospector(TypeFactory.defaultInstance()),
+                new JakartaXmlBindAnnotationIntrospector(TypeFactory.defaultInstance()),
                 new JacksonAnnotationIntrospector()
         ));
         return result;

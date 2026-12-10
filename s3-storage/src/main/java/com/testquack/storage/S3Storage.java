@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import com.testquack.beans.Attachment;
 
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -24,7 +24,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
-import static org.jvnet.jaxb2_commons.lang.StringUtils.isEmpty;
+import static org.jvnet.jaxb.lang.StringUtils.isEmpty;
 
 public class S3Storage implements Storage {
 

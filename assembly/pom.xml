@@ -16,6 +16,13 @@
             <artifactId>api</artifactId>
             <type>war</type>
         </dependency>
+        <!-- the Jetty 12 launcher (lib/dokimion-server.jar); provided = built first, not put in the war -->
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>server</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
 
         <!-- Uncomment if jira tracker is needed -->
         <!--<dependency>-->
@@ -46,17 +53,18 @@
                     <execution>
                         <phase>package</phase>
                         <goals>
+                            <!-- only lib/dokimion-server.jar is needed at runtime (copy-dependencies used to put
+                                 an unused copy of the api war, ~48 MB, into lib/ as well) -->
                             <goal>copy</goal>
-                            <goal>copy-dependencies</goal>
                         </goals>
                         <configuration>
                             <outputDirectory>${project.build.directory}/lib</outputDirectory>
                             <artifactItems>
                                 <artifactItem>
-                                    <groupId>org.eclipse.jetty</groupId>
-                                    <artifactId>jetty-runner</artifactId>
-                                    <version>${jetty.version}</version>
-                                    <destFileName>jetty-runner.jar</destFileName>
+                                    <groupId>${project.groupId}</groupId>
+                                    <artifactId>server</artifactId>
+                                    <version>${project.version}</version>
+                                    <destFileName>dokimion-server.jar</destFileName>
                                 </artifactItem>
                             </artifactItems>
                         </configuration>

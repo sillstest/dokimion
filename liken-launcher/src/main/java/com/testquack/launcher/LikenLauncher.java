@@ -10,7 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import retrofit2.Response;
 import ru.greatbit.plow.contract.Plugin;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;

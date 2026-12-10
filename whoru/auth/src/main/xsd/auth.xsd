@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="urn:auth.whoru.greatbit.ru"
+           targetNamespace="urn:auth.whoru.greatbit.ru"
+           xmlns:jaxb="https://jakarta.ee/xml/ns/jaxb"
+           xmlns:inheritance="http://jaxb2-commons.dev.java.net/basic/inheritance"
+           jaxb:extensionBindingPrefixes="inheritance"
+           jaxb:version="3.0"
+           elementFormDefault="qualified">
+
+    <xs:include schemaLocation="user.xsd"/>
+
+    <xs:element name="session" type="BaseSession"/>
+    <xs:complexType name="BaseSession">
+        <xs:annotation>
+            <xs:appinfo>
+                <inheritance:implements>
+                    java.security.Principal
+                </inheritance:implements>
+            </xs:appinfo>
+        </xs:annotation>
+        <xs:sequence>
+            <xs:element name="id" type="xs:string"/>
+            <xs:element name="timeout" type="xs:long"/>
+            <xs:element name="login" type="xs:string"/>
+            <xs:element name="name" type="xs:string"/>
+            <xs:element name="permissions" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="person" type="Person"/>
+            <xs:element name="isAdmin" type="xs:boolean"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:element name="redirectResponse" type="RedirectResponse"/>
+    <xs:complexType name="RedirectResponse">
+        <xs:sequence>
+            <xs:element name="url" type="xs:string"/>
+            <xs:element name="retpathParamName" type="xs:string"/>
+            <xs:element name="strictUrl" type="xs:boolean"/>
+        </xs:sequence>
+    </xs:complexType>
+
+</xs:schema>

@@ -15,7 +15,7 @@ import com.testquack.beans.TrackerProject;
 import com.testquack.tracker.jira.CreateJiraIssueFields;
 import ru.greatbit.whoru.auth.Session;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;

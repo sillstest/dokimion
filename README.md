@@ -80,10 +80,10 @@ How to run on a standalone server
 3. Place [conf/quack.properties](https://github.com/greatbit/quack/blob/master/assembly/quack.properties) somewhere in the system (e.g. /etc/quack)
 
 4. Override boot classpath when running ```-Xbootclasspath/a:/etc/quack```
-e.g., starting war using jetty-runner:
+e.g., starting the war with the bundled Jetty 12 launcher (assembly/target/lib/dokimion-server.jar):
 
 ```
-java -Xbootclasspath/a:/etc/quack -jar /usr/quack/lib/jetty-runner.jar /usr/quack/quack.war
+java -Xbootclasspath/a:/etc/quack -jar /usr/quack/lib/dokimion-server.jar --port 8080 /usr/quack/quack.war
 ```
 
 How to run in debug mode

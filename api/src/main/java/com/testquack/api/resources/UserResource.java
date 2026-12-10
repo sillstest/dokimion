@@ -9,9 +9,6 @@ import com.testquack.beans.Filter;
 import com.testquack.beans.User;
 import com.testquack.services.BaseService;
 import com.testquack.services.UserService;
-import io.swagger.annotations.ApiOperation;
-import io.swagger.annotations.ApiResponse;
-import io.swagger.annotations.ApiResponses;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import ru.greatbit.utils.string.StringUtils;
@@ -25,11 +22,11 @@ import ru.greatbit.whoru.auth.SessionProvider;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
-import javax.servlet.http.HttpServletRequest;
-import javax.ws.rs.core.MediaType;
-import javax.ws.rs.*;
-import javax.ws.rs.core.Response;
-import javax.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Response;
+import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.DataOutputStream;
 import java.io.BufferedReader;
@@ -123,7 +120,7 @@ public class UserResource extends BaseResource<User> {
     @Path("/")
     public User createUser(User user){
 
-        
+
 
 
         if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
@@ -172,10 +169,6 @@ public class UserResource extends BaseResource<User> {
 
     @GET
     @Path("/count")
-    @ApiOperation(value = "Count", notes = "")
-    @ApiResponses(value = {
-            @ApiResponse(code = 200, message = "Successful operation", response = long.class)
-    })
     public long count(){
         return getService().count(getSession(), null, initFilter(request));
     }
@@ -341,7 +334,7 @@ for (String user : users) {
 
     private boolean sendVerifyRecaptchaMessage(String recaptcha)
     {
-    
+
         try {
             URL obj = new URL(url);
             HttpsURLConnection con = (HttpsURLConnection) obj.openConnection();

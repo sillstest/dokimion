@@ -12,22 +12,18 @@ import com.testquack.beans.TestcaseFilter;
 import com.testquack.launcher.Launcher;
 import com.testquack.services.BaseService;
 import com.testquack.services.LaunchService;
-import io.swagger.annotations.ApiOperation;
-import io.swagger.annotations.ApiParam;
-import io.swagger.annotations.ApiResponse;
-import io.swagger.annotations.ApiResponses;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import ru.greatbit.plow.PluginsContainer;
 import ru.greatbit.whoru.jaxrs.Authenticable;
 
-import javax.ws.rs.GET;
-import javax.ws.rs.POST;
-import javax.ws.rs.DELETE;
-import javax.ws.rs.Path;
-import javax.ws.rs.PathParam;
-import javax.ws.rs.QueryParam;
-import javax.ws.rs.core.Response;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.DELETE;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.Response;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -58,10 +54,10 @@ public class LaunchResource extends BaseCrudResource<Launch> {
     @POST
     @Path("/{launchId}/{testcaseUUID}/status/{status}")
     public LaunchTestCase updateLaunchTestCaseStatus(
-            @ApiParam(value = "Project Id", required = true) @PathParam("projectId") String projectId,
-            @ApiParam(value = "Launch Id", required = true) @PathParam("launchId") String launchId,
-            @ApiParam(value = "Launch TestCase UUID", required = true) @PathParam("testcaseUUID") String testcaseUUID,
-            @ApiParam(value = "New Status", required = true) @PathParam("status") LaunchStatus status,
+            @PathParam("projectId") String projectId,
+            @PathParam("launchId") String launchId,
+            @PathParam("testcaseUUID") String testcaseUUID,
+            @PathParam("status") LaunchStatus status,
             FailureDetails failureDetails) throws Exception {
 
 System.out.println("LaunchResource::updateLaunchTestCaseStatus - launch id: " + launchId);
@@ -106,7 +102,7 @@ System.out.flush();
 
     @GET
     @Path("/statistics")
-    public Map<String, LaunchStatistics> getLaunchesStatistics(@ApiParam(value = "Project Id", required = true) @PathParam("projectId") String projectId) throws Exception {
+    public Map<String, LaunchStatistics> getLaunchesStatistics(@PathParam("projectId") String projectId) throws Exception {
 
 System.out.println("LaunchResource::getLaunchesStatistics - project id: " + projectId);
 System.out.flush();
@@ -137,7 +133,7 @@ System.out.flush();
 
     @GET
     @Path("/heatmap")
-    public Collection<LaunchTestcaseStats> getLaunchTestcasesHeatMap(@ApiParam(value = "Project Id", required = true)
+    public Collection<LaunchTestcaseStats> getLaunchTestcasesHeatMap(
                                                                      @PathParam("projectId") String projectId,
                                                                      @QueryParam("statsTopLimit") int statsTopLimit) throws Exception {
 
@@ -227,9 +223,9 @@ System.out.flush();
     @POST
     @Path("/{launchId}/restart")
     public Launch restartLaunch(
-            @ApiParam(value = "Project Id", required = true) @PathParam("projectId") String projectId,
-            @ApiParam(value = "Source Launch ID", required = true) @PathParam("launchId") String launchId,
-            @ApiParam(value = "Restart Failed Only", defaultValue = "false") @QueryParam("failedOnly") boolean failedOnly,
+            @PathParam("projectId") String projectId,
+            @PathParam("launchId") String launchId,
+            @QueryParam("failedOnly") boolean failedOnly,
             Launch launch) {
         return create(projectId, service.cleanLaunchForRestart(getUserSession(), projectId, launch, failedOnly));
     }

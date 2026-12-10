@@ -11,7 +11,7 @@ import ru.greatbit.whoru.auth.Session;
 import ru.greatbit.whoru.auth.SessionProvider;
 import ru.greatbit.whoru.auth.providers.HazelcastSessionProvider;
 
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 
 import java.util.Objects;
 
