@@ -1,0 +1,70 @@
+# Findings the CI Trivy scan (.github/workflows/ci.yml, build job) accepts for now.
+# Each entry needs a reason and an expiry. When an entry expires, Trivy stops ignoring the
+# finding and CI fails again, so someone looks at it once more: renew it with a new date
+# or fix it. Entries are tied to the file path, so upgrading the jar or package (which
+# changes the path) ends them too. The same check locally, on an image built from
+# deploy/Dockerfile (tagged dokimion:local here), from the repo root:
+#   mkdir -p ~/.cache/trivy
+#   docker run --rm --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+#     -v /var/run/docker.sock:/var/run/docker.sock -v ~/.cache/trivy:/cache -v "$PWD":/src:ro \
+#     aquasec/trivy:0.77.0 image --cache-dir /cache --scanners vuln --severity CRITICAL,HIGH \
+#     --ignore-unfixed --ignorefile /src/.trivyignore.yaml --exit-code 1 dokimion:local
+#   (the cache needs about 1 GB; delete ~/.cache/trivy afterwards to free it)
+
+vulnerabilities:
+  # Jackson copies bundled (shaded) inside Hazelcast 5.7.0, the newest release. Only a new
+  # Hazelcast release can update them. They parse only Hazelcast's own config and member
+  # traffic, never Dokimion's REST API, so they are reachable only through Hazelcast's
+  # member port 5903, which neither the container nor the Kubernetes Service exposes.
+  # Fix: upgrade Hazelcast when a release ships jackson >= 2.21.7 / 3.1.7.
+  - id: CVE-2026-54512
+    paths: &hazelcast ["opt/dokimion/quack.war/WEB-INF/lib/hazelcast-5.7.0.jar"]
+    statement: &hzwhy Jackson bundled in Hazelcast 5.7.0 (no fixed Hazelcast release); reachable only via member port 5903, not exposed
+    expired_at: &hzexp 2027-03-10
+  - id: CVE-2026-54513
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+  - id: CVE-2026-68494
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+  - id: CVE-2026-68497
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+  - id: CVE-2026-89407
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+  - id: CVE-2026-89425
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+  - id: CVE-2026-91776
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+  - id: CVE-2026-91777
+    paths: *hazelcast
+    statement: *hzwhy
+    expired_at: *hzexp
+
+  # TinyMCE 6.8.6 in the UI. Out of scope for the Java-only cleanup (2026-12-10); the fix
+  # is a major upgrade (7.x or 8.x) of the editor, a UI change of its own.
+  - id: CVE-2026-47759
+    paths: &tinymce ["usr/share/nginx/dokimion/tinymce/package.json"]
+    statement: &tmwhy UI editor; out of scope of the Java-only CVE cleanup; fix needs a TinyMCE 7/8 upgrade
+    expired_at: &tmexp 2027-03-10
+  - id: CVE-2026-47760
+    paths: *tinymce
+    statement: *tmwhy
+    expired_at: *tmexp
+  - id: CVE-2026-47761
+    paths: *tinymce
+    statement: *tmwhy
+    expired_at: *tmexp
+  - id: CVE-2026-47762
+    paths: *tinymce
+    statement: *tmwhy
+    expired_at: *tmexp

@@ -3,7 +3,9 @@ name: CI
 # Test + build for Dokimion.
 #  - test:  runs the non-ui reactor tests (what the image build skips with -DskipTests),
 #           against two MongoDB service containers on the ports the tests expect.
-#  - build: builds the app image to prove it still builds (Mongo is the stock mongo:7 image).
+#  - build: builds the app image to prove it still builds (Mongo is the stock mongo:7 image),
+#           and scans it with Trivy: fails on Critical/High findings with a fix that
+#           .trivyignore.yaml doesn't accept.
 #  - push:  on main only, builds the image and pushes it to ECR tagged sha-<commit>.
 #           Releasing (adding a v* tag to a tested image) is the separate release.yml workflow.
 
@@ -86,9 +88,45 @@ jobs:
             UI_ENV=test
           platforms: linux/amd64
           push: false
+          load: true   # into the runner's Docker, for the Trivy scan below
           tags: dokimion:ci-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Scan the image (OS packages, the WAR's Java jars, the UI's npm packages). The job
+      # summary lists every Critical and High finding, accepted or not. The job fails on a
+      # Critical or High finding that has a fix and is not accepted in .trivyignore.yaml
+      # (each accepted finding there has a reason and an expiry date).
+      - name: Trivy scan (Critical and High)
+        env:
+          IMAGE: dokimion:ci-${{ github.sha }}
+          TRIVY: aquasec/trivy:0.77.0
+        run: |
+          # Trivy downloads its databases (about 1 GB, 3 GB unpacked) on every run. Not kept in
+          # actions/cache: 3 GB a day would evict the image build cache (10 GB per repo).
+          # Runs as the runner's user (plus the Docker socket's group), so its files in
+          # ~/.cache/trivy are not root-owned.
+          trivy() {
+            docker run --rm --user "$(id -u):$(id -g)" \
+              --group-add "$(stat -c %g /var/run/docker.sock)" \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$HOME/.cache/trivy":/cache -v "$PWD":/src:ro \
+              "$TRIVY" image --cache-dir /cache --quiet --scanners vuln \
+              --severity CRITICAL,HIGH "$@" "$IMAGE"
+          }
+          mkdir -p "$HOME/.cache/trivy"
+          {
+            echo "## Trivy: Critical and High findings in the image"
+            echo '```'
+            trivy --format table
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # --skip-db-update: the report above already fetched today's databases.
+          if ! trivy --skip-db-update --skip-java-db-update --ignore-unfixed \
+                 --ignorefile /src/.trivyignore.yaml --exit-code 1 --format table; then
+            echo "::error::Trivy found Critical or High vulnerabilities with a fix that .trivyignore.yaml does not accept (see the table above or the job summary)."
+            exit 1
+          fi
 
       # No mongo image to build: Mongo runs the stock public mongo:7, configured by deploy/mongod.conf
       # (bind-mounted locally / a ConfigMap on EKS), so there is nothing custom to validate here.
