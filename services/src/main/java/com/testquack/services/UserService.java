@@ -4,7 +4,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.testquack.beans.Filter;
 import com.testquack.dal.OrganizationRepository;
-import com.hazelcast.cp.lock.FencedLock;
 import com.testquack.services.errors.EntityAccessDeniedException;
 import com.testquack.services.errors.EntityValidationException;
 import com.testquack.services.errors.EntityNotFoundException;
@@ -22,7 +21,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
-import java.util.concurrent.TimeUnit;
 
 import static java.lang.String.format;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
@@ -131,13 +129,9 @@ public class UserService extends BaseService<User> {
     private User save(User entity) {
 
 
-        FencedLock lock = hazelcastInstance.getCPSubsystem().getLock(entity.getClass() + entity.getId());
-        try{
-            lock.tryLock(lockTtl, TimeUnit.MINUTES);
+        try (EntityLocks.Held ignored = entityLocks.acquire(entity.getClass() + entity.getId(), lockTtl)) {
             entity = getRepository().save("", "", entity);
-	} finally {
-	    lock.unlock();
-	}
+        }
 
 
         return entity;

@@ -1,7 +1,5 @@
 package com.testquack.services;
 
-import com.hazelcast.core.HazelcastInstance;
-import com.hazelcast.cp.lock.FencedLock;
 import com.testquack.beans.Organization;
 import com.testquack.dal.OrganizationRepository;
 import com.testquack.services.errors.EntityAccessDeniedException;
@@ -28,7 +26,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Iterator;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Lock;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -80,7 +77,7 @@ public abstract class BaseService<E extends Entity> {
     }
 
     @Autowired
-    protected HazelcastInstance hazelcastInstance;
+    protected EntityLocks entityLocks;
 
     @Autowired
     protected UserRepository userRepository;
@@ -345,9 +342,7 @@ public abstract class BaseService<E extends Entity> {
         if (!userCanUpdate(session, projectId, entity)) {
             throw new EntityAccessDeniedException(getAccessDeniedMessage(session, entity, "UPDATE"));
         }
-        FencedLock lock = hazelcastInstance.getCPSubsystem().getLock(entity.getClass() + entity.getId());
-        try{
-            lock.tryLock(lockTtl, TimeUnit.MINUTES);
+        try (EntityLocks.Held ignored = entityLocks.acquire(entity.getClass() + entity.getId(), lockTtl)) {
             E existingEntity = findOneUnfiltered(session, projectId, entity.getId());
             if (existingEntity != null) {
                 if (existingEntity.getLastModifiedTime() > entity.getLastModifiedTime()) {
@@ -359,8 +354,6 @@ public abstract class BaseService<E extends Entity> {
             entity = doSave(session, projectId, entity);
             afterUpdate(session, projectId, existingEntity, entity);
             return entity;
-        } finally {
-            lock.unlock();
         }
     }
 
