@@ -65,7 +65,6 @@ public class RoleCapabilityResource extends BaseResource<RoleCapability> {
      RoleCapabilityService service = (RoleCapabilityService) getService();
 System.out.println("RoleCapabilityResource:create - RC entity: " + (RoleCapability)entity);
 System.out.println("RoleCapabilityResource:create - service: " + service);
-System.out.println("RoleCapabilityResource.create - getUserSession: " + getUserSession());
 System.out.flush();
 
     Session session = getUserSession();

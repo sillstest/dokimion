@@ -31,7 +31,6 @@ public class DefaultProjectAttributesService extends BaseService<DefaultProjectA
 
     @Override
     public List<DefaultProjectAttributes> findFiltered(Session session, String projectId, Filter filter) {
-System.out.println("DefaultProjectAttributesService.findFiltered - session: " + session);
 System.out.println("DefaultProjectAttributesService.findFiltered - projectId: " + projectId);
 System.out.println("DefaultProjectAttributesService.findFiltered - filter: " + filter);
 System.out.flush();

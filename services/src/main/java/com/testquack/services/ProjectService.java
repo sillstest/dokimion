@@ -80,7 +80,6 @@ System.out.flush();
 
     @Override
     protected boolean userCanCreate(Session session, String projectId, Project project){
-System.out.println("ProjectService::userCanCreate - session: " + session);
 System.out.flush();
 System.out.println("ProjectService::userCanCreate - projectId: " + projectId);
 System.out.flush();
