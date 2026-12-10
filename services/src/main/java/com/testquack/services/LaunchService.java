@@ -1,7 +1,6 @@
 package com.testquack.services;
 
 import com.google.common.collect.MinMaxPriorityQueue;
-import com.hazelcast.cp.lock.FencedLock;
 import com.testquack.beans.Event;
 import com.testquack.beans.FailureDetails;
 import com.testquack.beans.Filter;
@@ -34,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -86,9 +84,7 @@ public class LaunchService extends BaseService<Launch> {
                                                      Session session, String projectId,
                                                      String launchId, String testCaseUUID,
                                                      LaunchStatus status, FailureDetails failureDetails) throws Exception {
-        FencedLock lock = hazelcastInstance.getCPSubsystem().getLock(Launch.class + launchId + "updateLaunchTestCaseStatus");
-        try{
-            lock.tryLock(lockTtl, TimeUnit.MINUTES);
+        try (EntityLocks.Held ignored = entityLocks.acquire(Launch.class + launchId + "updateLaunchTestCaseStatus", lockTtl)) {
             Launch launch = findOne(session, projectId, launchId);
             LaunchTestCase launchTestCase = findLaunchTestCaseInTree(launch.getTestCaseTree(), testCaseUUID);
             if (launchTestCase == null){
@@ -117,8 +113,6 @@ public class LaunchService extends BaseService<Launch> {
             }
             System.out.println("Update Launch TestCase : " + launchTestCase);
             return launchTestCase;
-        } finally {
-            lock.unlock();
         }
 
     }
