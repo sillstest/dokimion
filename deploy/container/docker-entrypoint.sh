@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Renders /etc/dokimion/quack.properties from env, then starts nginx (:80) and jetty-runner +
+# Renders /etc/dokimion/quack.properties from env, then starts nginx (:80) and Jetty 12 (dokimion-server.jar) +
 # quack.war (:8080). Secrets arrive as env vars (on EKS: ConfigMap + Secret). Nothing sensitive
 # is baked into the image.
 #
@@ -95,7 +95,7 @@ java \
   -Dspring.hazelcast.enable="${SPRING_HAZELCAST_ENABLE:-false}" \
   ${JAVA_OPTS:--Xms512m -Xmx2g -XX:+UseG1GC -XX:MaxMetaspaceSize=512m} \
   -Xbootclasspath/a:/etc/dokimion \
-  -jar /opt/dokimion/lib/jetty-runner.jar \
+  -jar /opt/dokimion/lib/dokimion-server.jar \
   --port 8080 \
   /opt/dokimion/quack.war &
 JAVA_PID=$!

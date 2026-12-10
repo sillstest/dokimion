@@ -13,6 +13,10 @@
     <version>1.22-SNAPSHOT</version>
     <modules>
         <module>beans</module>
+        <!-- whoru 1.9 (login/session library, Apache-2.0), copied in and moved to jakarta; see whoru/README.md -->
+        <module>whoru/auth</module>
+        <module>whoru/jaxrsws-auth</module>
+        <module>whoru/hazelcast-session-provider</module>
         <module>dal</module>
         <module>storage</module>
         <module>s3-storage</module>
@@ -25,8 +29,11 @@
         <module>services</module>
         <module>api</module>
         <module>ui</module>
+        <module>server</module>
         <module>assembly</module>
-        <module>smith-launcher</module>
+        <!-- smith-launcher is not built: it is not in the WAR (1cbe63bf) and needs Camel 3.6 (javax);
+             under Spring 6 / jakarta it would need Camel 4. Source kept for a future migration. -->
+        <!-- <module>smith-launcher</module> -->
 
     </modules>
 
@@ -66,28 +73,25 @@
         <!-- Java 21: Phase 3 flips the language/bytecode level from 8 to 21 (class file v65).
              Uses the compiler 'release' flag (pins the API surface to JDK 21), not source/target. -->
         <maven.compiler.release>21</maven.compiler.release>
-        <!-- Java 21: 2.25.1's repackaged ASM can't read v65 bytecode during @Path/@Provider scanning
-             (IllegalArgumentException in AnnotationAcceptingListener). 2.41 is the earliest 2.x with
-             JDK-21 support; stays javax.ws.rs (Jersey 3.x = jakarta jump). Pulls HK2 2.6.1. -->
-        <jersey.version>2.41</jersey.version>
-        <!-- Java 21: 5.3.14's bundled ASM can't read Java-21 (class v65) bytecode during component
-             scanning -> "Unsupported class file major version 65". 5.3.30+ added JDK-21 support;
-             5.3.39 is the last 5.3.x. Still javax (Spring 6 would be the jakarta jump). -->
-        <spring.version>5.3.39</spring.version>
-        <!-- 3.4.18 = last spring-data-mongodb 3.x (still Spring 5.3): fixes CVE-2022-22980 (critical SpEL
-             injection). CVE-2026-41717 and spring-data-commons CVE-2026-41716 need Spring Data 4.5 / Spring 6. -->
-        <spring.data.version>3.4.18</spring.data.version>
+        <!-- Jersey 3.1 = Jakarta REST 3.1 (jakarta.ws.rs), Jakarta EE 10. -->
+        <jersey.version>3.1.12</jersey.version>
+        <!-- Spring 6.2 (jakarta). Spring 6.0+ removes the HTTP Invoker remoting classes behind
+             CVE-2016-1000027 (CRITICAL); 6.2.19 also fixes CVE-2025-41249, CVE-2026-41849/41850. -->
+        <spring.version>6.2.19</spring.version>
+        <!-- Spring Data 2025.0 (MongoDB 4.5 / Commons 3.5), built for Spring 6.2.19 and MongoDB driver 5.5:
+             fixes CVE-2026-41717 and CVE-2026-41716. -->
+        <spring.data.version>4.5.13</spring.data.version>
         <!-- one MongoDB driver version for every module (sync, core and bson must match) -->
-        <mongodb.driver.version>4.9.1</mongodb.driver.version>
+        <mongodb.driver.version>5.5.2</mongodb.driver.version>
         <httpclient.version>4.5.2</httpclient.version>
         <!-- 2.18.x: fixes the 2.12.7 CVEs (CVE-2025-52999, CVE-2022-42003/42004, ...). It was held at
              2.12.7 only because Camel 3.6 (smith-launcher) referenced a constant removed in 2.13; Camel
              is no longer in the WAR. -->
         <jackson.version>2.18.12</jackson.version>
         <jetty.port>9999</jetty.port>
-        <!-- 9.4.58 = last free Jetty 9.4 release; fixes CVE-2021-28165 and CVE-2024-13009 (HIGH).
-             CVE-2026-2332 / CVE-2026-10050 are fixed for free only in Jetty 12 (needs jakarta). -->
-        <jetty.version>9.4.58.v20250814</jetty.version>
+        <!-- Jetty 12.1 (ee10: Servlet 6.0). Fixes CVE-2026-2332 and CVE-2026-10050. jetty-runner does not
+             exist after 9.4: the app is started by the small launcher in the 'server' module. -->
+        <jetty.version>12.1.16</jetty.version>
         <sl4j.version>1.7.36</sl4j.version>
         <!-- 5.7.0: the only free release that fixes CVE-2026-107726 (CRITICAL) and CVE-2026-107725,
              CVE-2023-45859/45860 (HIGH). It bundles shaded (com.hazelcast.shaded.*) jackson-core and
@@ -97,9 +101,7 @@
         <hazelcast.version>5.7.0</hazelcast.version>
         <camel.version>3.6.0</camel.version>
         <camel.aws.version>2.25.2</camel.aws.version>
-        <swagger.version>1.5.10</swagger.version>
-        <jaxb.version>1.11.1</jaxb.version>
-        <whoru.version>1.9</whoru.version>
+        <jaxb.tools.version>4.0.16</jaxb.tools.version>
         <plow.version>1.4</plow.version>
         <aws.cli.version>1.11.702</aws.cli.version>
     </properties>
@@ -259,12 +261,6 @@
             </dependency>
 
             <dependency>
-                <groupId>org.springframework.ws</groupId>
-                <artifactId>spring-ws-core</artifactId>
-                <version>3.0.0.RELEASE</version>
-            </dependency>
-
-            <dependency>
                 <groupId>org.apache.httpcomponents</groupId>
                 <artifactId>httpclient</artifactId>
                 <version>${httpclient.version}</version>
@@ -304,15 +300,10 @@
             </dependency>
             <dependency>
                 <groupId>org.glassfish.jersey.ext</groupId>
-                <!-- Java 21/Jersey 2.41: jersey-spring3 (Spring 3 era) is gone; jersey-spring5 is the
-                     Spring 5 integration module. -->
-                <artifactId>jersey-spring5</artifactId>
+                <artifactId>jersey-spring6</artifactId>
                 <version>${jersey.version}</version>
             </dependency>
-            <!-- Java 21/Jersey 2.41: the 2.25.1 dep graph used to pull a Bean Validation provider
-                 (hibernate-validator) transitively; 2.41 no longer does, so Spring's
-                 LocalValidatorFactoryBean fails with NoProviderFoundException. jersey-bean-validation
-                 brings the matching javax hibernate-validator + aligns jakarta.validation-api 2.0. -->
+            <!-- brings hibernate-validator 8 (jakarta.validation 3.0) for Spring's LocalValidatorFactoryBean -->
             <dependency>
                 <groupId>org.glassfish.jersey.ext</groupId>
                 <artifactId>jersey-bean-validation</artifactId>
@@ -320,47 +311,41 @@
             </dependency>
 
             <dependency>
-                <groupId>javax.servlet</groupId>
-                <artifactId>javax.servlet-api</artifactId>
+                <groupId>jakarta.servlet</groupId>
+                <artifactId>jakarta.servlet-api</artifactId>
+                <version>6.0.0</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.ws.rs</groupId>
+                <artifactId>jakarta.ws.rs-api</artifactId>
                 <version>3.1.0</version>
             </dependency>
+            <dependency>
+                <groupId>org.eclipse.angus</groupId>
+                <artifactId>angus-mail</artifactId>
+                <version>2.0.5</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.mail</groupId>
+                <artifactId>jakarta.mail-api</artifactId>
+                <version>2.1.5</version>
+            </dependency>
 
-            <!-- Authentication -->
+            <!-- Authentication: whoru, built in this repo (whoru/) -->
             <dependency>
-                <groupId>ru.greatbit.whoru</groupId>
-                <artifactId>auth</artifactId>
-                <version>${whoru.version}</version>
-                <exclusions>
-                    <!-- brings log4j 1.2.17; we bind slf4j to reload4j instead -->
-                    <exclusion>
-                        <groupId>org.slf4j</groupId>
-                        <artifactId>slf4j-log4j12</artifactId>
-                    </exclusion>
-                    <exclusion>
-                        <groupId>log4j</groupId>
-                        <artifactId>log4j</artifactId>
-                    </exclusion>
-                </exclusions>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>whoru-auth</artifactId>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>ru.greatbit.whoru</groupId>
-                <artifactId>jaxrs-ws-auth</artifactId>
-                <version>${whoru.version}</version>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>whoru-jaxrs-ws-auth</artifactId>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>ru.greatbit.whoru</groupId>
-                <artifactId>jira-auth-provider</artifactId>
-                <version>${whoru.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>ru.greatbit.whoru</groupId>
-                <artifactId>cognito-auth-provider</artifactId>
-                <version>${whoru.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>ru.greatbit.whoru</groupId>
-                <artifactId>hazelcast-session-provider</artifactId>
-                <version>${whoru.version}</version>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>whoru-hazelcast-session-provider</artifactId>
+                <version>${project.version}</version>
             </dependency>
 
             <!--Plow-->
@@ -389,28 +374,6 @@
                 <version>${plow.version}</version>
             </dependency>
 
-            <!--Swagger-->
-            <dependency>
-                <groupId>io.swagger</groupId>
-                <artifactId>swagger-jersey2-jaxrs</artifactId>
-                <version>${swagger.version}</version>
-                <exclusions>
-                    <exclusion>
-                        <groupId>org.glassfish.jersey.containers</groupId>
-                        <artifactId>jersey-container-servlet-core</artifactId>
-                    </exclusion>
-                    <exclusion>
-                        <groupId>org.glassfish.jersey.media</groupId>
-                        <artifactId>jersey-media-multipart</artifactId>
-                    </exclusion>
-                </exclusions>
-            </dependency>
-            <dependency>
-                <groupId>io.swagger</groupId>
-                <artifactId>swagger-annotations</artifactId>
-                <version>${swagger.version}</version>
-            </dependency>
-
             <!-- Jackson -->
             <!-- jackson-core MUST be pinned too: databind ${jackson.version} needs the matching core
                  (e.g. core's JacksonFeature, added in 2.12). Unmanaged, a stale transitive core wins on
@@ -432,7 +395,7 @@
             </dependency>
             <dependency>
                 <groupId>com.fasterxml.jackson.module</groupId>
-                <artifactId>jackson-module-jaxb-annotations</artifactId>
+                <artifactId>jackson-module-jakarta-xmlbind-annotations</artifactId>
                 <version>${jackson.version}</version>
             </dependency>
             <dependency>
@@ -443,25 +406,25 @@
 
             <!-- Jaxb -->
             <dependency>
-                <groupId>org.jvnet.jaxb2_commons</groupId>
-                <artifactId>jaxb2-basics-runtime</artifactId>
-                <version>${jaxb.version}</version>
+                <groupId>org.jvnet.jaxb</groupId>
+                <artifactId>jaxb-plugins-runtime</artifactId>
+                <version>${jaxb.tools.version}</version>
             </dependency>
             <dependency>
                 <groupId>jakarta.xml.bind</groupId>
                 <artifactId>jakarta.xml.bind-api</artifactId>
-                <version>2.3.3</version>
+                <version>4.0.4</version>
             </dependency>
             <dependency>
-                <groupId>com.sun.xml.bind</groupId>
-                <artifactId>jaxb-impl</artifactId>
-                <version>2.3.3</version>
+                <groupId>org.glassfish.jaxb</groupId>
+                <artifactId>jaxb-runtime</artifactId>
+                <version>4.0.9</version>
                 <scope>runtime</scope>
             </dependency>
             <dependency>
-                <groupId>javax.annotation</groupId>
-                <artifactId>javax.annotation-api</artifactId>
-                <version>1.3.2</version>
+                <groupId>jakarta.annotation</groupId>
+                <artifactId>jakarta.annotation-api</artifactId>
+                <version>2.1.1</version>
             </dependency>
 
             <!-- Hazelcast -->
@@ -614,14 +577,13 @@
         <pluginManagement>
             <plugins>
                 <plugin>
-                    <groupId>org.jvnet.jaxb2.maven2</groupId>
-                    <artifactId>maven-jaxb23-plugin</artifactId>
-                    <!-- JDK 21: 0.14.0 bundled JAXB RI 2.3.0, whose XJC defines classes via the removed
-                         Unsafe.defineClass and fails on JDK 16+. 0.15.3 bundles JAXB RI 2.3.7 (codegen
-                         toolchain incl. rngom/codemodel/xsom all consistent), which uses MethodHandles
-                         and runs on JDK 17-21. Still the javax line (jakarta.xml.bind-api 2.3.x keeps the
-                         javax.xml.bind namespace). -->
-                    <version>0.15.3</version>
+                    <!-- Jakarta XML Binding 4 code generation (jakarta.xml.bind.*), for Spring 6 / Jakarta EE 10.
+                         jaxb-tools 4.x merges the old jaxb2-basics, annotate, fluent-api, default-value,
+                         value-constructor and xew plugins. -Xsetters (mode direct) replaces the javax-only
+                         collection-setter-injector: setX(List) assigns the list, as before. -->
+                    <groupId>org.jvnet.jaxb</groupId>
+                    <artifactId>jaxb-maven-plugin</artifactId>
+                    <version>${jaxb.tools.version}</version>
                     <executions>
                         <execution>
                             <id>xsd-generate</id>
@@ -639,8 +601,8 @@
                                 <args>
                                     <arg>-Xdefault-value</arg>
                                     <arg>-no-header</arg>
-                                    <arg>-Xxew</arg>
-                                    <arg>-Xxew:instantiate lazy</arg>
+                                    <arg>-XelementWrapper</arg>
+                                    <arg>-XelementWrapper:instantiate lazy</arg>
                                     <arg>-Xinheritance</arg>
                                     <arg>-Xannotate</arg>
                                     <arg>-Xcopyable</arg>
@@ -650,49 +612,20 @@
                                     <arg>-Xmergeable</arg>
                                     <arg>-Xfluent-api</arg>
                                     <arg>-Xvalue-constructor</arg>
-                                    <arg>-Xcollection-setter-injector</arg>
+                                    <arg>-Xsetters</arg>
+                                    <arg>-Xsetters-mode=direct</arg>
                                 </args>
                                 <plugins>
                                     <plugin>
-                                        <groupId>org.jvnet.jaxb2_commons</groupId>
-                                        <artifactId>jaxb2-basics-annotate</artifactId>
-                                        <version>1.1.0</version>
+                                        <groupId>org.jvnet.jaxb</groupId>
+                                        <artifactId>jaxb-plugins</artifactId>
+                                        <version>${jaxb.tools.version}</version>
                                     </plugin>
                                     <plugin>
-                                        <groupId>org.jvnet.jaxb2_commons</groupId>
-                                        <artifactId>jaxb2-basics</artifactId>
-                                        <version>${jaxb.version}</version>
+                                        <groupId>org.jvnet.jaxb</groupId>
+                                        <artifactId>jaxb-plugin-annotate</artifactId>
+                                        <version>${jaxb.tools.version}</version>
                                     </plugin>
-                                    <plugin>
-                                        <groupId>net.java.dev.jaxb2-commons</groupId>
-                                        <artifactId>jaxb-fluent-api</artifactId>
-                                        <version>2.1.8</version>
-                                    </plugin>
-                                    <plugin>
-                                        <groupId>com.github.jaxb-xew-plugin</groupId>
-                                        <artifactId>jaxb-xew-plugin</artifactId>
-                                        <version>1.5</version>
-                                    </plugin>
-                                    <plugin>
-                                        <groupId>org.jvnet.jaxb2_commons</groupId>
-                                        <artifactId>jaxb2-default-value</artifactId>
-                                        <version>1.1</version>
-                                    </plugin>
-                                    <plugin>
-                                        <groupId>org.jvnet.jaxb2_commons</groupId>
-                                        <artifactId>jaxb2-value-constructor</artifactId>
-                                        <version>3.0</version>
-                                    </plugin>
-                                    <plugin>
-                                        <groupId>net.java.dev.vcc.thirdparty</groupId>
-                                        <artifactId>collection-setter-injector</artifactId>
-                                        <version>0.5.0-1</version>
-                                    </plugin>
-                                    <dependency>
-                                        <groupId>org.javers</groupId>
-                                        <artifactId>javers-core</artifactId>
-                                        <version>1.0.7</version>
-                                    </dependency>
                                 </plugins>
                             </configuration>
                         </execution>

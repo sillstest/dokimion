@@ -16,10 +16,6 @@ import ru.greatbit.whoru.auth.Session;
 import ru.greatbit.whoru.auth.Person;
 import ru.greatbit.whoru.jaxrs.Authenticable;
 
-import io.swagger.annotations.ApiOperation;
-import io.swagger.annotations.ApiParam;
-import io.swagger.annotations.ApiResponse;
-import io.swagger.annotations.ApiResponses;
 
 import org.json.*;
 import java.util.Set;
@@ -29,12 +25,12 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.stream.Collectors;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.ws.rs.*;
-import javax.ws.rs.core.Response;
-import javax.ws.rs.core.MediaType;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.MediaType;
 
-import static javax.ws.rs.core.Response.ok;
+import static jakarta.ws.rs.core.Response.ok;
 
 @Authenticable
 @Path("/rolecap")
@@ -54,12 +50,7 @@ public class RoleCapabilityResource extends BaseResource<RoleCapability> {
   }
 
   @POST
-  @ApiOperation(value = "Create entity", notes = "")
-  @ApiResponses(value = {
-            @ApiResponse(code = 403, message = "Access denied to the entity"),
-            @ApiResponse(code = 200, message = "Created entity")
-  })
-  public Response create(@ApiParam(value = "Entity", required = true) 
+  public Response create(
          RoleCapability entity) {
 
      RoleCapabilityService service = (RoleCapabilityService) getService();
@@ -87,12 +78,7 @@ System.out.flush();
 
   @DELETE
   @Path("/{id}")
-  @ApiOperation(value = "Delete entity", notes = "")
-  @ApiResponses(value = {
-          @ApiResponse(code = 403, message = "Access denied to the entity"),
-          @ApiResponse(code = 200, message = "Successful operation")
-  })
-  public Response delete(@ApiParam(value = "Id", required = true) @PathParam("id") String id) {
+  public Response delete(@PathParam("id") String id) {
 
      System.out.println("RoleCapabilityResource::delRoleCap - id: " + id);
      System.out.flush();
@@ -108,12 +94,6 @@ System.out.flush();
 
   @GET
   @Path("/getallroles")
-  @ApiOperation(value = "Find all entities", notes = "")
-  @ApiResponses(value = {
-          @ApiResponse(code = 400, message = "Entity not found"),
-          @ApiResponse(code = 403, message = "Access denied to the entity"),
-          @ApiResponse(code = 200, message = "Successful operation")
-  })
   public List<Role> getAllRoles() {
 
     System.out.println("RoleCapabilityResource::getAllRoles");
@@ -133,12 +113,6 @@ System.out.flush();
 
   @GET
   @Path("/getcapsforrole/{role}")
-  @ApiOperation(value = "Find entity by role", notes = "")
-  @ApiResponses(value = {
-          @ApiResponse(code = 400, message = "Entity not found"),
-          @ApiResponse(code = 403, message = "Access denied to the entity"),
-          @ApiResponse(code = 200, message = "Successful operation")
-  })
   public List<Capability> getCapabilitiesForRole(@PathParam("role") String role) {
 
     System.out.println("RoleCapabilityResource::getCapsForRole - role: " + role);

@@ -3,7 +3,7 @@ package com.testquack.launcher;
 import com.testquack.beans.Launch;
 import ru.greatbit.plow.contract.Plugin;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.DataOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;

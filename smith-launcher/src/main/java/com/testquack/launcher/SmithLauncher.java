@@ -14,8 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import retrofit2.Response;
 import ru.greatbit.plow.contract.Plugin;
 
-import javax.annotation.PostConstruct;
-import javax.servlet.http.HttpServletRequest;
+import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 
 import static java.lang.String.format;

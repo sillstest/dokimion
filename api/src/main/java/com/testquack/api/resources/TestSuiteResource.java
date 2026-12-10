@@ -6,7 +6,7 @@ import com.testquack.services.TestSuiteService;
 import org.springframework.beans.factory.annotation.Autowired;
 import ru.greatbit.whoru.jaxrs.Authenticable;
 
-import javax.ws.rs.Path;
+import jakarta.ws.rs.Path;
 
 @Authenticable
 @Path("/{projectId}/testsuite")

@@ -6,7 +6,7 @@ import com.testquack.beans.IssueType;
 import com.testquack.beans.TrackerProject;
 import ru.greatbit.whoru.auth.Session;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collections;
 import java.util.List;
 
