@@ -74,14 +74,20 @@
              scanning -> "Unsupported class file major version 65". 5.3.30+ added JDK-21 support;
              5.3.39 is the last 5.3.x. Still javax (Spring 6 would be the jakarta jump). -->
         <spring.version>5.3.39</spring.version>
-        <spring.data.version>3.3.0</spring.data.version>
+        <!-- 3.4.18 = last spring-data-mongodb 3.x (still Spring 5.3): fixes CVE-2022-22980 (critical SpEL
+             injection). CVE-2026-41717 and spring-data-commons CVE-2026-41716 need Spring Data 4.5 / Spring 6. -->
+        <spring.data.version>3.4.18</spring.data.version>
+        <!-- one MongoDB driver version for every module (sync, core and bson must match) -->
+        <mongodb.driver.version>4.9.1</mongodb.driver.version>
         <httpclient.version>4.5.2</httpclient.version>
         <!-- 2.18.x: fixes the 2.12.7 CVEs (CVE-2025-52999, CVE-2022-42003/42004, ...). It was held at
              2.12.7 only because Camel 3.6 (smith-launcher) referenced a constant removed in 2.13; Camel
              is no longer in the WAR. -->
         <jackson.version>2.18.12</jackson.version>
         <jetty.port>9999</jetty.port>
-        <jetty.version>9.4.35.v20201120</jetty.version>
+        <!-- 9.4.58 = last free Jetty 9.4 release; fixes CVE-2021-28165 and CVE-2024-13009 (HIGH).
+             CVE-2026-2332 / CVE-2026-10050 are fixed for free only in Jetty 12 (needs jakarta). -->
+        <jetty.version>9.4.58.v20250814</jetty.version>
         <sl4j.version>1.7.36</sl4j.version>
         <hazelcast.version>5.3.0</hazelcast.version>
         <camel.version>3.6.0</camel.version>
@@ -223,6 +229,27 @@
             <dependency>
                 <groupId>org.springframework</groupId>
                 <artifactId>spring-aop</artifactId>
+                <version>${spring.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mongodb</groupId>
+                <artifactId>mongodb-driver-sync</artifactId>
+                <version>${mongodb.driver.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mongodb</groupId>
+                <artifactId>mongodb-driver-core</artifactId>
+                <version>${mongodb.driver.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mongodb</groupId>
+                <artifactId>bson</artifactId>
+                <version>${mongodb.driver.version}</version>
+            </dependency>
+            <dependency>
+                <!-- pulled in by spring-data-mongodb; keep it on the same Spring version as the rest -->
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-tx</artifactId>
                 <version>${spring.version}</version>
             </dependency>
 
@@ -467,7 +494,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
-                <version>3.7</version>
+                <version>3.22.0</version>
             </dependency>
             <dependency>
                 <groupId>commons-io</groupId>
@@ -500,17 +527,12 @@
                 <version>${spring.version}</version>
                 <scope>test</scope>
             </dependency>
+            <!-- test-only embedded MongoDB; 5.x runs MongoDB 7 (the driver needs 3.6+) -->
             <dependency>
-                <groupId>ru.yandex.qatools.embed</groupId>
-                <artifactId>embedded-services</artifactId>
-                <version>1.21</version>
+                <groupId>de.flapdoodle.embed</groupId>
+                <artifactId>de.flapdoodle.embed.mongo</artifactId>
+                <version>5.0.0</version>
                 <scope>test</scope>
-                <exclusions>
-                    <exclusion>
-                        <groupId>org.xbib.elasticsearch.plugin</groupId>
-                        <artifactId>elasticsearch-river-jdbc</artifactId>
-                    </exclusion>
-                </exclusions>
             </dependency>
 
             <!-- Log Dependencies -->

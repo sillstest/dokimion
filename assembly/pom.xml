@@ -56,9 +56,36 @@
                                     <groupId>org.eclipse.jetty</groupId>
                                     <artifactId>jetty-runner</artifactId>
                                     <version>${jetty.version}</version>
+                                    <outputDirectory>${project.build.directory}/jetty-runner-upstream</outputDirectory>
                                     <destFileName>jetty-runner.jar</destFileName>
                                 </artifactItem>
                             </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- jetty-runner 9.4.57+ bundles the Apache Directory LDAP API and mina-core 2.2.3 (several
+                 CRITICAL CVEs) for jetty-jaas's LdapLoginModule. Dokimion does not use JAAS, so
+                 lib/jetty-runner.jar is the upstream runner with those classes removed; everything else
+                 (manifest, Main-Class, services) is copied unchanged. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>strip-jetty-runner-ldap</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <zip destfile="${project.build.directory}/lib/jetty-runner.jar">
+                                    <zipfileset src="${project.build.directory}/jetty-runner-upstream/jetty-runner.jar"
+                                                excludes="org/apache/mina/**, org/apache/directory/**, META-INF/maven/org.apache.mina/**, META-INF/maven/org.apache.directory.api/**, org/eclipse/jetty/jaas/spi/LdapLoginModule*.class"/>
+                                </zip>
+                            </target>
                         </configuration>
                     </execution>
                 </executions>
