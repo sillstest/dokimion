@@ -31,7 +31,6 @@ public class RoleCapabilityService extends BaseService<RoleCapability> {
 
     @Override
     public List<RoleCapability> findFiltered(Session session, String projectId, Filter filter) {
-System.out.println("RoleCapService.findFiltered - session: " + session);
 System.out.println("RoleCapService.findFiltered - projectId: " + projectId);
 System.out.println("RoleCapService.findFiltered - filter: " + filter);
 System.out.flush();

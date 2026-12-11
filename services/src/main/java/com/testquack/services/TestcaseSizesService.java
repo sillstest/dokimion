@@ -37,7 +37,6 @@ public class TestcaseSizesService extends BaseService<TestcaseSizes> {
 
     @Override
     public List<TestcaseSizes> findFiltered(Session session, String projectId, Filter filter) {
-System.out.println("TestcaseSizesService.findFiltered - session: " + session);
 System.out.println("TestcaseSizesService.findFiltered - projectId: " + projectId);
 System.out.println("TestcaseSizesService.findFiltered - filter: " + filter);
 System.out.flush();
