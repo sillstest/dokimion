@@ -1,7 +1,10 @@
 package com.testquack.server;
 
 import org.eclipse.jetty.ee10.webapp.WebAppContext;
+import org.eclipse.jetty.server.HttpConfiguration;
+import org.eclipse.jetty.server.HttpConnectionFactory;
 import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
 
 import java.io.File;
 
@@ -19,6 +22,9 @@ import java.io.File;
  * process with a non-zero exit code, so the container restarts instead of serving 503s.
  */
 public final class Main {
+
+    /** Largest request header block (request line + headers) the connector accepts. */
+    static final int REQUEST_HEADER_SIZE = 32 * 1024;
 
     private Main() {
     }
@@ -41,7 +47,13 @@ public final class Main {
             usage("war file not found: " + war);
         }
 
-        Server server = new Server(port);
+        Server server = new Server();
+        // Jetty's default request header limit is 8 KiB; larger header blocks get a 431.
+        HttpConfiguration http = new HttpConfiguration();
+        http.setRequestHeaderSize(REQUEST_HEADER_SIZE);
+        ServerConnector connector = new ServerConnector(server, new HttpConnectionFactory(http));
+        connector.setPort(port);
+        server.addConnector(connector);
         server.setStopAtShutdown(true);
         server.setStopTimeout(15_000);
 
