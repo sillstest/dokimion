@@ -40,7 +40,6 @@ set -euo pipefail
 : "${HAZELCAST_TCPIP_ENABLED:=true}"
 : "${STORAGE_PROVIDER:=com.testquack.storage.MongoStorage}"
 : "${QUACK_TRACKER:=com.testquack.tracker.DummyTracker}"
-: "${QUACK_TURNSTILE_SECRET:=1x0000000000000000000000000000000AA}"
 : "${QUACK_API_ENDPOINT:=http://localhost/api}"   # self-reference via the in-pod nginx (NOT the public URL)
 : "${QUACK_UI_URL:=http://localhost}"
 : "${QUACK_MULTI_ORG_MODE:=false}"
@@ -50,7 +49,6 @@ set -euo pipefail
 umask 077
 mkdir -p /etc/dokimion
 PROPS=/etc/dokimion/quack.properties
-TURN=/etc/dokimion/cloudflareTurnstile.properties
 
 # This image generates its config from the baked template + env at startup. Mounting a pre-filled
 # quack.properties is NOT supported: if one is mounted, refuse to start (don't silently use it, and
@@ -77,19 +75,13 @@ export MONGO_URI MONGO_REPLICASET MONGO_DBNAME MONGO_USERNAME MONGO_PASSWORD \
   AUTH_ADMIN_LOGIN AUTH_ADMIN_PASSWORD AUTH_ADMIN_LOGINS ENTITY_LOCK_TTL_MIN \
   HAZELCAST_GROUP_NAME HAZELCAST_GROUP_PASSWORD HAZELCAST_TTL_SEC HAZELCAST_PORT \
   HAZELCAST_BACKUP_COUNT HAZELCAST_TCPIP_ENABLED STORAGE_PROVIDER QUACK_TRACKER \
-  QUACK_TURNSTILE_SECRET QUACK_API_ENDPOINT QUACK_UI_URL QUACK_MULTI_ORG_MODE \
+  QUACK_API_ENDPOINT QUACK_UI_URL QUACK_MULTI_ORG_MODE \
   QUACK_ORGS_ENABLED QUACK_ORG_SESSIONS_CAPACITY AUTH_ALB_OIDC_SIGNER_ARN AUTH_ALB_OIDC_CLIENT_ID \
   AUTH_ALB_OIDC_CONTACT AUTH_ALB_OIDC_LOGOUT_URL AUTH_ALB_OIDC_SESSION_COOKIE
 
 envsubst < /opt/dokimion/quack.properties.tmpl > "$PROPS"
 chmod 600 "$PROPS"
 echo "[entrypoint] rendered $PROPS from env (mongo.uri set: $([ -n "$MONGO_URI" ] && echo yes || echo no), domain=${AUTH_DOMAIN})"
-
-# TurnstileProperties loads this file in a STATIC initializer and throws if it is missing, which
-# makes UserResource (and every /api/user/* call) 500. It reads app.secret as the Cloudflare
-# Turnstile verify secret (QUACK_TURNSTILE_SECRET).
-printf 'app.secret=%s\n' "${QUACK_TURNSTILE_SECRET}" > "$TURN"
-chmod 600 "$TURN"
 
 # Run nginx and the app side by side and supervise both from this shell: if EITHER exits, stop the
 # other and exit, so the container dies and Kubernetes restarts it. (Only this shell can `wait` on

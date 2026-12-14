@@ -39,8 +39,7 @@ namespace Dokimion.Interactions
                 actor.AttemptsTo(Clear.On(LoginPage.PasswordInput));
                 actor.AttemptsTo(SendKeys.To(LoginPage.PasswordInput, Password));
 
-                // The Sign in button stays disabled until Cloudflare Turnstile issues a token; wait for
-                // it to be enabled (token ready) before clicking, otherwise the click is a no-op.
+                // Make sure the Sign in button is rendered and enabled before clicking.
                 actor.WaitsUntil(EnabledState.Of(LoginPage.SingInButton), IsEqualTo.True(), timeout: 30);
                 actor.AttemptsTo(Click.On(LoginPage.SingInButton));
 
@@ -73,8 +72,7 @@ namespace Dokimion.Interactions
                 userActions.LogConsoleMessage(
                     $"LoginUser: 429 Too Many Requests for '{Name}', backing off {BackoffMillis}ms (attempt {attempt}/{MaxAttempts})");
                 System.Threading.Thread.Sleep(BackoffMillis);
-                // Next loop re-enters creds and re-submits. The Turnstile widget reset on the prior submit,
-                // so a fresh token is issued and the Sign in button re-enables.
+                // Next loop re-enters creds and re-submits.
             }
         }
 

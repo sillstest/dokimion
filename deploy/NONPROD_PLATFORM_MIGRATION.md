@@ -150,7 +150,6 @@ data:
   AUTH_DOMAIN: "dokimion.nonprod.aws.paratext.org"                 # session-cookie host
   QUACK_UI_URL: "https://dokimion.nonprod.aws.paratext.org"
   AUTH_ADMIN_LOGIN: "admin"
-  QUACK_TURNSTILE_SECRET: "1x0000000000000000000000000000000AA"        # always-pass; Cognito is the gate
   WHORU_SESSION_PROVIDER: "ru.greatbit.whoru.auth.providers.HazelcastSessionProvider"
   QUACK_MULTI_ORG_MODE: "false"
   QUACK_ORGS_ENABLED: "false"
@@ -363,7 +362,7 @@ independent tracks, by design:
   Phase 5 (pods/Mongo healthy, `/healthz`, manual Cognito→login), not the automated suite.
 
 Why not point Selenium at the live nonprod host:
-- **Cognito** gates the shared ALB; the suite only knows Dokimion's own login + always-pass Turnstile,
+- **Cognito** gates the shared ALB; the suite only knows Dokimion's own login form,
   so it can't get past the hosted-UI redirect.
 - **Seed/credential mismatch:** nonprod Mongo starts empty and its admin is the real hashed password,
   not the E2E fixture users/`AdminPass`.

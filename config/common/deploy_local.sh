@@ -107,8 +107,7 @@ echo "  server pid $(cat "$LOGDIR/server.pid")  (log: $LOGDIR/server.log)"
 # ---- 2. UI: select env, stage TinyMCE, run react-scripts dev server --------
 cd "$ROOT/ui/src"
 
-# .env selects the Cloudflare Turnstile keys (test = always-pass invisible key).
-# deploy.sh copies .env_test/.env_prod here; do the same.
+# deploy.sh copies .env_test/.env_prod here; do the same (UI build settings only).
 cp "$ROOT/config/common/.env_$MODE" .env && echo "  ui .env  <- config/common/.env_$MODE"
 
 # Stage TinyMCE into public/ so /tinymce/tinymce.min.js is served statically.

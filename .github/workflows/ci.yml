@@ -77,8 +77,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # App image: node UI -> maven war -> JRE + nginx. UI_ENV=test = always-pass Turnstile keys
-      # (Cognito is the real gate). Build-only: validates the image without pushing.
+      # App image: node UI -> maven war -> JRE + nginx. Build-only: validates the image without pushing.
       - name: Build app image
         uses: docker/build-push-action@v6
         with:

@@ -1,6 +1,5 @@
 package com.testquack.api.resources;
 
-import com.testquack.api.utils.TurnstileProperties;
 import com.testquack.api.utils.APIValidation;
 import com.testquack.api.utils.PasswordGeneration;
 import com.testquack.api.utils.MongoDBInterface;
@@ -21,8 +20,6 @@ import ru.greatbit.whoru.auth.RedirectResponse;
 import ru.greatbit.whoru.auth.Session;
 import ru.greatbit.whoru.auth.SessionProvider;
 
-import java.net.URL;
-import javax.net.ssl.HttpsURLConnection;
 import java.time.Duration;
 import java.time.Instant;
 import org.json.*;
@@ -32,9 +29,6 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.Response;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
-import java.io.DataOutputStream;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.util.Collection;
 import java.util.Set;
 import java.util.List;
@@ -51,8 +45,6 @@ import java.security.NoSuchAlgorithmException;
 @Path("/user")
 public class UserResource extends BaseResource<User> {
 
-    public static final String url = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-    private final static String USER_AGENT = "Mozilla/5.0";
 
     @Autowired
     AuthProvider authProvider;
@@ -66,7 +58,6 @@ public class UserResource extends BaseResource<User> {
     @Value("${quack.ui.url}")
     private String baseUiUrl;
 
-    private String cloudflareSecret = TurnstileProperties.get("app.secret");
 
     // Injected singleton over the shared connection pool. This was a `static` field assigned
     // only by a POST /init endpoint, so every other user of it NPE'd until the UI had called
@@ -124,8 +115,7 @@ public class UserResource extends BaseResource<User> {
 
     @POST
     @Path("/forgot_password")
-    public Response sendEmail(@QueryParam("login") String login,
-                              @QueryParam("recaptcha") String recaptcha) {
+    public Response sendEmail(@QueryParam("login") String login) {
 
 
        if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
@@ -139,9 +129,6 @@ public class UserResource extends BaseResource<User> {
        }
 
 
-       if (sendVerifyRecaptchaMessage(recaptcha) == false) {
-            return Response.serverError().entity("UserResource::sendEmail - Invalid ReCaptcha").build();
-       }
 
 
        Duration deltaTime = Duration.ZERO;
@@ -255,8 +242,7 @@ public class UserResource extends BaseResource<User> {
     @POST
     @Path("/login")
     public Session login(@QueryParam("login") String login,
-                         @QueryParam("password") String password,
-                         @QueryParam("recaptcha") String recaptcha) {
+                         @QueryParam("password") String password) {
     Session session = authProvider.doAuth(request, response);
 
 	if (session == null) {
@@ -264,9 +250,6 @@ public class UserResource extends BaseResource<User> {
 	   return null;
 	}
 
-    if (sendVerifyRecaptchaMessage(recaptcha) == false) {
-        return null;
-    }
 
 
 
@@ -450,61 +433,6 @@ for (String user : users) {
         Session session = service.changeOrganization(getSession(), organizationId);
         sessionProvider.replaceSession(session);
         return session;
-    }
-
-    private boolean sendVerifyRecaptchaMessage(String recaptcha)
-    {
-
-        try {
-            URL obj = new URL(url);
-            HttpsURLConnection con = (HttpsURLConnection) obj.openConnection();
-
-            // add reuqest header
-            con.setRequestMethod("POST");
-            con.setRequestProperty("User-Agent", USER_AGENT);
-            con.setRequestProperty("Accept-Language", "en-US,en;q=0.5");
-
-            String postParams = "secret=" + cloudflareSecret + "&response=" + recaptcha;
-
-            // Send post request
-            con.setDoOutput(true);
-            DataOutputStream wr = new DataOutputStream(con.getOutputStream());
-            wr.writeBytes(postParams);
-            wr.flush();
-            wr.close();
-
-            int responseCode = con.getResponseCode();
-
-	    if (responseCode != 200) {
-		System.out.println("Turnstile Verification Failed - HTTP " + responseCode);
-		return false;
-	    }
-
-            // Turnstile returns HTTP 200 even for a failed/invalid token, carrying the
-            // outcome in the JSON body's "success" field, so we must parse it here.
-            StringBuilder responseBody = new StringBuilder();
-            try (BufferedReader in = new BufferedReader(new InputStreamReader(con.getInputStream()))) {
-                String line;
-                while ((line = in.readLine()) != null) {
-                    responseBody.append(line);
-                }
-            }
-
-
-            JSONObject json = new JSONObject(responseBody.toString());
-            boolean success = json.optBoolean("success", false);
-
-            if (success == false) {
-                System.out.println("Turnstile Verification Failed - success=false, error-codes: " + json.optJSONArray("error-codes"));
-                return false;
-            }
-
-            return true;
-
-        }catch(Exception e){
-            e.printStackTrace();
-            return false;
-        }
     }
 
 }

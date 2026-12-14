@@ -7,8 +7,8 @@
 # Build from the repo root (BuildKit):
 #   DOCKER_BUILDKIT=1 docker build -f deploy/Dockerfile -t <ecr>/dokimion:latest .
 #
-# UI_ENV selects the Turnstile profile compiled into the UI. Since an AWS ALB + Cognito is the
-# real login gate, the default "test" profile (always-pass invisible sitekey) is correct here.
+# UI_ENV picks config/common/.env_<UI_ENV> for the UI build. Since Turnstile was removed the two
+# profiles are the same; the argument stays so existing build commands keep working.
 
 # ---- Stage 1: React UI -> /src/ui/src/build ---------------------------------
 FROM node:20-bookworm AS ui
