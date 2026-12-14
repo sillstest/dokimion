@@ -17,6 +17,7 @@ import TestCase from "../testcases/TestCase";
 import Auth from "../user/Auth";
 import IdpAuth from "../user/IdpAuth";
 import Login from "../user/Login";
+import SsoDenied from "../user/SsoDenied";
 import Profile from "../user/Profile";
 import ChangeProfile from "../user/ChangeProfile";
 import Users from "../user/Users";
@@ -70,6 +71,7 @@ function Main({ onProjectChange, onSessionChange }) {
 
         <Route path="/login" element={<Login onProjectChange={onProjectChange} onSessionChange={onSessionChange} />} />
         <Route path="/forgot_password" element={<ForgotPassword />} />
+        <Route path="/sso-denied" element={<SsoDenied />} />
 
         <Route path="/:project/testcases/new" element={<TestCaseForm onProjectChange={onProjectChange} />} />
         <Route path="/projects/:project" element={<Project onProjectChange={onProjectChange} />} />

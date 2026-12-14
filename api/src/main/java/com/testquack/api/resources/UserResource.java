@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.Random;
 import java.util.UUID;
+import java.util.Map;
+import com.testquack.api.security.AlbOidcAuthProvider;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.NoSuchAlgorithmException;
@@ -297,6 +299,20 @@ public class UserResource extends BaseResource<User> {
     @Path("/login-redirect")
     public RedirectResponse getLoginRedirect(){
         return authProvider.redirectNotAuthTo(request);
+    }
+
+    /**
+     * Why a browser that came through the ALB sign-in has no Dokimion session (see
+     * AlbOidcAuthProvider.ssoStatus). Public, like login-redirect: it is called by the page shown
+     * instead of the login form. With SSO off it always answers {"status":"no-sso"}.
+     */
+    @GET
+    @Path("/sso-status")
+    public Map<String, String> getSsoStatus(){
+        if (authProvider instanceof AlbOidcAuthProvider sso) {
+            return sso.ssoStatus(request);
+        }
+        return Map.of("status", "no-sso");
     }
 
     @GET

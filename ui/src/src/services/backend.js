@@ -13,6 +13,7 @@ const fetchInternal = (url, method, options) =>
         window.location.pathname !== "/auth" &&
         window.location.pathname !== "/idpauth" &&
         window.location.pathname !== "/login" &&
+        window.location.pathname !== "/sso-denied" &&
         window.location.pathname !== "orgselect"
       ) {
         window.location.href = "/auth?" + qs.stringify({ retpath: window.location.pathname });

@@ -22,6 +22,9 @@ auth.alb.oidc.signer.arn=${AUTH_ALB_OIDC_SIGNER_ARN}
 # The OIDC client ID of Dokimion's ALB rule. Required when the ARN is set: the same ALB may sign
 # tokens for other applications, and only this tells Dokimion's apart.
 auth.alb.oidc.client.id=${AUTH_ALB_OIDC_CLIENT_ID}
+# Who an SSO user with no Dokimion account should ask (shown as "...; ask <contact>."). Empty =
+# "a Dokimion administrator".
+auth.alb.oidc.contact=${AUTH_ALB_OIDC_CONTACT}
 #Hazelcast
 entity.lock.ttl.min=${ENTITY_LOCK_TTL_MIN}
 hazelcast.group.name=${HAZELCAST_GROUP_NAME}
