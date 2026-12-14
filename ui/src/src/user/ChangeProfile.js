@@ -21,6 +21,10 @@ function ChangeProfile({ match }) {
     }
   }, [profileId]);
 
+  // Only an administrator can change an email: under SSO it is who the user is. (The server enforces
+  // this; the field is read-only here so users are not offered an edit that would be refused.)
+  const isAdmin = Utils.isAdmin(session) === true;
+
   function handleChange(event) {
     setProfile(prev => ({ ...prev, [event.target.name]: event.target.value }));
   }
@@ -90,6 +94,8 @@ function ChangeProfile({ match }) {
             className="form-control"
             value={profile.email || ""}
             required
+            readOnly={!isAdmin}
+            title={isAdmin ? undefined : "Only an administrator can change an email address"}
             onChange={handleChange}
           />
           <label>User Role</label>

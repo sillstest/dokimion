@@ -19,6 +19,16 @@ set -euo pipefail
 : "${MONGO_DBNAME:=dokimion}"
 : "${MONGO_USERNAME:=}"                # empty => app adds no credentials
 : "${MONGO_PASSWORD:=}"
+# Single sign-on is switched on by AUTH_ALB_OIDC_SIGNER_ARN alone: with it set, the SSO provider is the
+# default (it also does password logins, for the admin fallback); without it, plain password logins.
+if [ -n "${AUTH_ALB_OIDC_SIGNER_ARN:-}" ]; then
+  : "${WHORU_AUTH_PROVIDER:=com.testquack.api.security.AlbOidcAuthProvider}"
+  if [ "${WHORU_AUTH_PROVIDER}" != "com.testquack.api.security.AlbOidcAuthProvider" ]; then
+    echo "ERROR: AUTH_ALB_OIDC_SIGNER_ARN is set but WHORU_AUTH_PROVIDER=${WHORU_AUTH_PROVIDER}, which" >&2
+    echo "       would silently ignore it. Unset WHORU_AUTH_PROVIDER, or unset the ARN to turn SSO off." >&2
+    exit 1
+  fi
+fi
 : "${WHORU_AUTH_PROVIDER:=com.testquack.api.security.DbAuthProvider}"
 : "${WHORU_SESSION_PROVIDER:=ru.greatbit.whoru.auth.providers.HazelcastSessionProvider}"
 : "${STUB_LOGIN:=somelogin}"

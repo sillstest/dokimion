@@ -137,6 +137,19 @@ public class AlbOidcAuthProviderSsoDeniedTest {
     }
 
     @Test
+    public void ssoSignInSkipsTheForcedPasswordChange() throws Exception {
+        User fresh = user("x", "x@sil.org", false);
+        fresh.setPasswordChangeRequired(true); // as every new account starts
+        users.add(fresh);
+
+        Session session = provider.getSession(request(signedToken("x@sil.org")));
+
+        assertThat(session.getName(), is("x"));
+        assertThat(session.getPerson().isDefaultPassword(), is(false));
+        assertThat(fresh.isPasswordChangeRequired(), is(true)); // a password sign-in still must change it
+    }
+
+    @Test
     public void apiTokenRequestsAreNotTreatedAsSso() throws Exception {
         HttpServletRequest request = request(signedToken("x@sil.org"), Map.of("Whoru-Api-Token", "api-token"));
         assertThat(provider.redirectNotAuthTo(request).getUrl(), is("/login"));

@@ -71,6 +71,36 @@ public class UserService extends BaseService<User> {
         return userCanSave(session, id);
     }
 
+    /**
+     * Updates through save() (PUT /user, or POST /user with an id) replace the whole record, so a
+     * missing email there IS a change. Creating users is admin-only already (userCanCreate).
+     */
+    @Override
+    protected void beforeUpdate(Session session, String projectId, User existing, User entity) {
+        super.beforeUpdate(session, projectId, existing, entity);
+        if (existing != null) {
+            checkAdminOnlyChange(session, existing, "email", existing.getEmail(), entity.getEmail());
+        }
+    }
+
+    /**
+     * Only an administrator may change a user's email: under single sign-on the email IS the user's
+     * identity (the AWS sign-in is matched to the Dokimion account by it), so letting users edit their
+     * own would let them become someone else. Leaving it unchanged is always allowed; blank and
+     * missing count as the same value, and surrounding spaces are ignored.
+     */
+    void checkAdminOnlyChange(Session session, User user, String field, String current, String requested) {
+        if (isAdmin(session) || normalized(current).equals(normalized(requested))) {
+            return;
+        }
+        throw new EntityAccessDeniedException(format("Only an administrator can change the %s of user %s",
+                field, user.getLogin()));
+    }
+
+    private static String normalized(String value) {
+        return value == null ? "" : value.trim();
+    }
+
     @Override
     protected boolean userCanCreate(Session session, String projectId, User entity) {
 
@@ -175,6 +205,10 @@ public class UserService extends BaseService<User> {
 				 String email, String role) {
         if (userCanSave(session, login)){
             User user = findOne(getCurrOrganizationId(session), new Filter().withField("login", login));
+            // null = the request leaves the field alone (anything else, "" included, is a new value)
+            if (email != null) {
+                checkAdminOnlyChange(session, user, "email", user.getEmail(), email);
+            }
 	    StringBuilder exceptionMessage = new StringBuilder("");
 	    if (PasswordValidation.validatePassword(newPassword, exceptionMessage)) {
                user.setPassword(encryptPassword(newPassword, user.getLogin()));

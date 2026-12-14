@@ -16,7 +16,8 @@ auth.admin.login=${AUTH_ADMIN_LOGIN}
 # NOTE: auth.admin.password is a PBKDF2 hash of the admin password (see AdminPasswordHash.java)
 auth.admin.password=${AUTH_ADMIN_PASSWORD}
 auth.admin.logins=${AUTH_ADMIN_LOGINS}
-# Single sign-on behind an AWS ALB (needs WHORU_AUTH_PROVIDER=com.testquack.api.security.AlbOidcAuthProvider).
+# Single sign-on behind an AWS ALB: setting the ARN turns it on (the entrypoint then defaults
+# WHORU_AUTH_PROVIDER to com.testquack.api.security.AlbOidcAuthProvider).
 # The ALB's ARN; empty = SSO off. See AlbOidcAuthProvider.java.
 auth.alb.oidc.signer.arn=${AUTH_ALB_OIDC_SIGNER_ARN}
 # The OIDC client ID of Dokimion's ALB rule. Required when the ARN is set: the same ALB may sign

@@ -351,7 +351,11 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
         }
 
         User user = matches.get(0);
-        Person person = convertUser(user).withExternalIds(EXTERNAL_ID_PREFIX + email);
+        // No forced password change for SSO sign-ins: the AWS sign-in is their login, and a new
+        // account's passwordChangeRequired=true would make the UI demand a password on every page as
+        // a second step. The flag stays on the account, so a PASSWORD sign-in still has to change
+        // it; SSO users can still set a password through Change Profile.
+        Person person = convertUser(user).withExternalIds(EXTERNAL_ID_PREFIX + email).withDefaultPassword(false);
         Session session = (Session) new Session().withId(UUID.randomUUID().toString()).withTimeout(sessionTtl)
                 .withName(user.getLogin()).withPerson(person); // built exactly like DbAuthProvider.dbAuthAs
 
