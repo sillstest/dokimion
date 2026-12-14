@@ -25,6 +25,11 @@ auth.alb.oidc.client.id=${AUTH_ALB_OIDC_CLIENT_ID}
 # Who an SSO user with no Dokimion account should ask (shown as "...; ask <contact>."). Empty =
 # "a Dokimion administrator".
 auth.alb.oidc.contact=${AUTH_ALB_OIDC_CONTACT}
+# Where the SSO logout sends the browser after ending the Dokimion and load balancer sessions: the
+# platform's Cognito logout URL (absolute https). Empty = "/".
+auth.alb.oidc.logout.url=${AUTH_ALB_OIDC_LOGOUT_URL}
+# The ALB rule's session cookie name; logout expires <name>-0 .. <name>-3.
+auth.alb.oidc.session.cookie=${AUTH_ALB_OIDC_SESSION_COOKIE}
 #Hazelcast
 entity.lock.ttl.min=${ENTITY_LOCK_TTL_MIN}
 hazelcast.group.name=${HAZELCAST_GROUP_NAME}

@@ -2,15 +2,20 @@ package com.testquack.api.security;
 
 import com.testquack.beans.User;
 import com.testquack.services.UserService;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.Before;
 import org.junit.Test;
 import ru.greatbit.whoru.auth.RedirectResponse;
+import ru.greatbit.whoru.auth.Session;
 import ru.greatbit.whoru.auth.providers.BaseAuthProvider;
 import ru.greatbit.whoru.auth.providers.InmemSessionProvider;
+import ru.greatbit.whoru.auth.utils.HttpUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -29,10 +34,12 @@ import java.util.Map;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.junit.Assert.assertThat;
+import static org.junit.Assert.fail;
 
 /**
  * What a browser with no Dokimion session is sent to: the SSO-denied page (with a message) when the
  * request came through the ALB sign-in, the login form otherwise (the admin port-forward fallback).
+ * Also the SSO logout: sessions ended, load balancer cookies and SESSION_ID expired, redirect target.
  */
 public class AlbOidcAuthProviderSsoDeniedTest {
 
@@ -44,6 +51,7 @@ public class AlbOidcAuthProviderSsoDeniedTest {
     private KeyPair albKeys;
     private final List<User> users = new ArrayList<>();
     private AlbOidcAuthProvider provider;
+    private final InmemSessionProvider sessions = new InmemSessionProvider();
 
     @Before
     public void setUp() throws Exception {
@@ -61,9 +69,9 @@ public class AlbOidcAuthProviderSsoDeniedTest {
                 return users;
             }
         };
-        Field sessions = BaseAuthProvider.class.getDeclaredField("sessionProvider");
-        sessions.setAccessible(true);
-        sessions.set(provider, new InmemSessionProvider());
+        Field sessionField = BaseAuthProvider.class.getDeclaredField("sessionProvider");
+        sessionField.setAccessible(true);
+        sessionField.set(provider, sessions);
     }
 
     @Test
@@ -150,6 +158,107 @@ public class AlbOidcAuthProviderSsoDeniedTest {
                         + " ask a Dokimion administrator."));
     }
 
+    @Test
+    public void statusTellsTheUiWhetherTheRequestCameThroughTheAlb() throws Exception {
+        assertThat(provider.ssoStatus(request(signedToken("x@sil.org"))).get("albSignIn"), is("true"));
+        assertThat(provider.ssoStatus(request("garbage")).get("albSignIn"), is("true"));
+        assertThat(provider.ssoStatus(request(null)).get("albSignIn"), is("false"));
+        provider.verifier = null;
+        assertThat(provider.ssoStatus(request(signedToken("x@sil.org"))).get("albSignIn"), is("false"));
+    }
+
+    // ---- logout ----
+
+    @Test
+    public void ssoLogoutExpiresTheLoadBalancerCookiesAndSessionIdThenGoesToTheLogoutUrl() throws Exception {
+        provider.logoutUrl = "https://auth.example.com/logout?client_id=abc&logout_uri=https%3A%2F%2Fportal.example";
+        List<Cookie> set = new ArrayList<>();
+
+        URI next = provider.ssoLogout(request(signedToken("x@sil.org")), response(set));
+
+        assertThat(next.toString(), is(provider.logoutUrl));
+        assertThat(set.size(), is(5));
+        for (int shard = 0; shard < 4; shard++) {
+            Cookie cookie = set.get(shard);
+            assertThat(cookie.getName(), is("AWSALBAuthSessionCookie-" + shard));
+            assertThat(cookie.getPath(), is("/"));
+            assertThat(cookie.getSecure(), is(true));
+            assertThat(cookie.getMaxAge(), is(0));
+            assertThat(cookie.getDomain(), nullValue()); // host-only, as the load balancer sets it
+        }
+        Cookie sid = set.get(4);
+        assertThat(sid.getName(), is(HttpUtils.SESSION_ID));
+        assertThat(sid.getPath(), is("/"));
+        assertThat(sid.getMaxAge(), is(0));
+    }
+
+    @Test
+    public void ssoLogoutUsesTheConfiguredCookieName() throws Exception {
+        provider.albSessionCookie = "AWSELBAuthSessionCookie";
+        List<Cookie> set = new ArrayList<>();
+        provider.ssoLogout(request(null), response(set));
+        assertThat(set.get(0).getName(), is("AWSELBAuthSessionCookie-0"));
+        assertThat(set.get(3).getName(), is("AWSELBAuthSessionCookie-3"));
+    }
+
+    @Test
+    public void ssoLogoutEndsTheSsoSession() throws Exception {
+        users.add(user("x", "x@sil.org", false));
+        String token = signedToken("x@sil.org");
+        assertThat(provider.ssoStatus(request(token)).get("status"), is("signed-in"));
+        assertThat(sessions.getAllSessions().size(), is(1));
+
+        provider.ssoLogout(request(token), response(new ArrayList<>()));
+
+        assertThat(sessions.getAllSessions().size(), is(0));
+    }
+
+    @Test
+    public void ssoLogoutEndsTheCookieSessionToo() throws Exception {
+        Session session = (Session) new Session().withId("abc").withName("admin");
+        sessions.addSession(session);
+
+        provider.ssoLogout(request(null, Map.of(), Map.of(HttpUtils.SESSION_ID, "abc")), response(new ArrayList<>()));
+
+        assertThat(sessions.getAllSessions().size(), is(0));
+    }
+
+    @Test
+    public void ssoLogoutWithoutALogoutUrlGoesHome() throws Exception {
+        provider.logoutUrl = "";
+        assertThat(provider.ssoLogout(request(null), response(new ArrayList<>())).toString(), is("/"));
+    }
+
+    @Test
+    public void logoutUrlMustBeAbsoluteHttps() {
+        assertThat(AlbOidcAuthProvider.checkLogoutUrl(null), is(""));
+        assertThat(AlbOidcAuthProvider.checkLogoutUrl("  "), is(""));
+        assertThat(AlbOidcAuthProvider.checkLogoutUrl(" https://auth.example.com/logout?x=1 "),
+                is("https://auth.example.com/logout?x=1"));
+        for (String bad : new String[] {"http://auth.example.com/logout", "/logout", "javascript:alert(1)",
+                "https:///nohost", "https://exa mple.com/"}) {
+            try {
+                AlbOidcAuthProvider.checkLogoutUrl(bad);
+                fail("expected rejection of " + bad);
+            } catch (IllegalStateException expected) {
+                // ok
+            }
+        }
+    }
+
+    @Test
+    public void cookieNameMustBeAPlainToken() {
+        assertThat(AlbOidcAuthProvider.checkCookieName(" AWSALBAuthSessionCookie "), is("AWSALBAuthSessionCookie"));
+        for (String bad : new String[] {null, "", "a;b", "a b", "a=b"}) {
+            try {
+                AlbOidcAuthProvider.checkCookieName(bad);
+                fail("expected rejection of " + bad);
+            } catch (IllegalStateException expected) {
+                // ok
+            }
+        }
+    }
+
     // ---- helpers ----
 
     private static User user(String login, String email, boolean deleted) {
@@ -162,8 +271,27 @@ public class AlbOidcAuthProviderSsoDeniedTest {
         return request(oidcData, Map.of());
     }
 
-    /** A request carrying the given x-amzn-oidc-data header (none if null) and other headers. */
     private static HttpServletRequest request(String oidcData, Map<String, String> otherHeaders) {
+        return request(oidcData, otherHeaders, Map.of());
+    }
+
+    /** A response that records the cookies set on it. */
+    private static HttpServletResponse response(List<Cookie> cookies) {
+        return (HttpServletResponse) Proxy.newProxyInstance(HttpServletResponse.class.getClassLoader(),
+                new Class<?>[] {HttpServletResponse.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("addCookie")) {
+                        cookies.add((Cookie) args[0]);
+                    }
+                    Class<?> type = method.getReturnType();
+                    if (type == boolean.class) return false;
+                    if (type == int.class || type == long.class) return 0;
+                    return null;
+                });
+    }
+
+    /** A request carrying the given x-amzn-oidc-data header (none if null), other headers and cookies. */
+    private static HttpServletRequest request(String oidcData, Map<String, String> otherHeaders,
+                                              Map<String, String> cookies) {
         Map<String, String> headers = new HashMap<>();
         otherHeaders.forEach((k, v) -> headers.put(k.toLowerCase(Locale.ROOT), v));
         if (oidcData != null) {
@@ -177,6 +305,9 @@ public class AlbOidcAuthProviderSsoDeniedTest {
                         case "getAttribute": return attributes.get((String) args[0]);
                         case "setAttribute": attributes.put((String) args[0], args[1]); return null;
                         case "getRemoteAddr": return "10.0.0.1";
+                        case "getCookies":
+                            return cookies.isEmpty() ? null : cookies.entrySet().stream()
+                                    .map(e -> new Cookie(e.getKey(), e.getValue())).toArray(Cookie[]::new);
                         default:
                             Class<?> type = method.getReturnType();
                             if (type == boolean.class) return false;

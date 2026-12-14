@@ -10,13 +10,16 @@ import ru.greatbit.whoru.auth.error.UnauthorizedException;
 import ru.greatbit.whoru.auth.utils.HttpUtils;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.net.URI;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -54,8 +57,12 @@ import static ru.greatbit.whoru.auth.utils.HttpUtils.isTokenAccessRequest;
  *   <li>API-token requests are unaffected.</li>
  * </ul>
  *
- * <p>Logging out of Dokimion only ends the Dokimion session: while the ALB session is alive, the next
- * request signs the user straight back in. A full sign-out must also end the ALB/Cognito session.
+ * <p>Logging out: the password logout (DELETE /user/logout) only ends the Dokimion session, and while
+ * the ALB session is alive the next request signs the user straight back in. So a browser that came
+ * through the ALB sign-in logs out with {@link #ssoLogout} instead (POST /user/sso-logout): it ends
+ * the Dokimion session, expires the ALB's session cookies and SESSION_ID, and redirects to
+ * {@code auth.alb.oidc.logout.url} (the platform's Cognito logout, which lands on the AWS access
+ * portal). Signing out of the portal itself is the user's own last click: there is no URL for it.
  *
  * <p>Not annotated {@code @Service} on purpose: it is created only when named in whoru.auth.provider
  * (server-context.xml); a scanned copy would be a second AuthProvider bean.
@@ -77,6 +84,10 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
     private record Problem(SsoProblem kind, String email) { }
     private static final Object NO_SESSION = new Object();
 
+    /** The ALB splits its session cookie into up to four shards: NAME-0 .. NAME-3. */
+    static final int ALB_COOKIE_SHARDS = 4;
+    private static final Pattern COOKIE_NAME = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
+
     @Value("${auth.alb.oidc.signer.arn:}")
     private String signerArn;
 
@@ -86,6 +97,17 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
     /** Who users should ask for an account, named in the SSO-denied message. */
     @Value("${auth.alb.oidc.contact:}")
     String contact; // package-private for tests
+
+    /**
+     * Where the SSO logout sends the browser once Dokimion's part is done: the platform's Cognito
+     * logout URL. Empty = back to "/" (which, through the ALB, simply signs in again).
+     */
+    @Value("${auth.alb.oidc.logout.url:}")
+    String logoutUrl; // package-private for tests
+
+    /** Base name of the ALB's session cookie (the ALB rule's SessionCookieName). */
+    @Value("${auth.alb.oidc.session.cookie:AWSALBAuthSessionCookie}")
+    String albSessionCookie = "AWSALBAuthSessionCookie"; // package-private for tests
 
     AlbOidcTokenVerifier verifier; // package-private for tests; null = SSO off
 
@@ -106,7 +128,73 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
         String region = AlbPublicKeyResolver.regionOf(signerArn);
         verifier = new AlbOidcTokenVerifier(signerArn.trim(), clientId.trim(),
                 new AlbPublicKeyResolver(region), Clock.systemUTC());
+        // Bad logout settings fail startup too, rather than surfacing as a broken logout later.
+        logoutUrl = checkLogoutUrl(logoutUrl);
+        albSessionCookie = checkCookieName(albSessionCookie);
         logger.info("ALB single sign-on is ON for load balancer {}, client {}", signerArn.trim(), clientId.trim());
+        if (logoutUrl.isEmpty()) {
+            logger.warn("auth.alb.oidc.logout.url is not set: SSO logout will only end the Dokimion and load"
+                    + " balancer sessions, and the next visit signs straight back in through the identity provider");
+        }
+    }
+
+    /** The configured logout URL, trimmed: empty, or an absolute https URL. */
+    static String checkLogoutUrl(String url) {
+        String trimmed = url == null ? "" : url.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("auth.alb.oidc.logout.url is not a valid URL: " + trimmed, e);
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || isEmpty(uri.getHost())) {
+            throw new IllegalStateException("auth.alb.oidc.logout.url must be an absolute https URL: " + trimmed);
+        }
+        return trimmed;
+    }
+
+    static String checkCookieName(String name) {
+        String trimmed = name == null ? "" : name.trim();
+        if (!COOKIE_NAME.matcher(trimmed).matches()) {
+            throw new IllegalStateException("auth.alb.oidc.session.cookie is not a valid cookie name: " + name);
+        }
+        return trimmed;
+    }
+
+    /**
+     * Logs a browser out of Dokimion and the load balancer: ends the Dokimion session (the one the
+     * cookie names and the one SSO resolved, if they differ), expires the ALB session cookie shards
+     * ({@code NAME-0}..{@code NAME-3}: Path /, Secure, host-only, as the ALB sets them) and SESSION_ID,
+     * and returns where to send the browser next: the configured logout URL, or "/" without one.
+     * Safe to call with no session at all. The target never comes from the request.
+     */
+    public URI ssoLogout(HttpServletRequest request, HttpServletResponse response) {
+        Session resolved = resolve(request);
+        if (resolved != null) {
+            sessionProvider.removeSession(resolved.getId());
+        }
+        Cookie sid = HttpUtils.findCookie(request, HttpUtils.SESSION_ID);
+        if (sid != null && !isEmpty(sid.getValue())) {
+            sessionProvider.removeSession(sid.getValue());
+        }
+
+        for (int shard = 0; shard < ALB_COOKIE_SHARDS; shard++) {
+            Cookie expired = new Cookie(albSessionCookie + "-" + shard, "");
+            expired.setPath("/");
+            expired.setSecure(true);
+            expired.setHttpOnly(true);
+            expired.setMaxAge(0);
+            response.addCookie(expired);
+        }
+        // SESSION_ID exactly as AuthFilter / doLogout set it (domain = auth.domain).
+        response.addCookie(HttpUtils.createCookie(HttpUtils.SESSION_ID, "", authDomain, 0));
+
+        logger.info("SSO logout{} -> {}", resolved == null ? " (no session)" : " of " + resolved.getName(),
+                isEmpty(logoutUrl) ? "/" : logoutUrl);
+        return URI.create(isEmpty(logoutUrl) ? "/" : logoutUrl);
     }
 
     @Override
@@ -200,10 +288,13 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
      * The SSO state of this request, for the SSO-denied page: {@code status} is {@code signed-in},
      * {@code no-sso} (SSO off, or no ALB header), or a problem ({@code unverified}, {@code no-account},
      * {@code ambiguous}) with a {@code message} for the user. {@code email} is only set when the token
-     * verified, so the page never repeats a claim nobody signed.
+     * verified, so the page never repeats a claim nobody signed. {@code albSignIn} ("true"/"false") says
+     * whether the request came through the ALB sign-in, so the UI's logout knows to use the SSO logout.
      */
     public Map<String, String> ssoStatus(HttpServletRequest request) {
         Map<String, String> status = new LinkedHashMap<>();
+        // Tells the UI's logout which way to go: SSO logout when the browser came through the ALB.
+        status.put("albSignIn", String.valueOf(cameThroughAlbSignIn(request)));
         if (resolve(request) != null) {
             status.put("status", "signed-in");
             return status;

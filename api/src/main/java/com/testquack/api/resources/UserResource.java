@@ -384,6 +384,39 @@ System.out.println("UserResource::changeProfile - fail in service.changeProfile"
         return Response.ok().build();
     }
 
+    /**
+     * Logout for a browser that came through the AWS load balancer sign-in: ends the Dokimion
+     * session, expires the load balancer's session cookies and SESSION_ID, then redirects (303) to
+     * the configured logout URL (see AlbOidcAuthProvider.ssoLogout). The browser submits a form here
+     * (a top-level navigation), so the cookies are expired and the redirect followed in one step.
+     * POST, so a link or image on another site cannot log people out. Public: it must work with no
+     * session too. With SSO off it behaves like the password logout and returns to the login page.
+     */
+    @POST
+    @Path("/sso-logout")
+    @Consumes(MediaType.WILDCARD) // a browser form posts application/x-www-form-urlencoded; no body is read
+    public Response ssoLogout() {
+        if (authProvider.isAuthenticated(request)) {
+            Session session = authProvider.getSession(request);
+            if (!service.setLocked(session, false)) {
+                System.out.println("UserResource::ssoLogout - setLocked false failed");
+            }
+        }
+        URI next;
+        if (authProvider instanceof AlbOidcAuthProvider sso) {
+            next = sso.ssoLogout(request, response);
+        } else {
+            if (HttpUtils.findCookie(request, HttpUtils.SESSION_ID) != null) {
+                authProvider.doLogout(request, response);
+            }
+            next = URI.create("/auth");
+        }
+        // Location set on the servlet response as-is: JAX-RS's seeOther() would make a relative target
+        // absolute from the internal request (http, no port, behind nginx and the load balancer).
+        response.setHeader("Location", next.toString());
+        return Response.status(Response.Status.SEE_OTHER).header("Cache-Control", "no-store").build();
+    }
+
     @GET
     @Path("/groups")
     public Set<String> getGroups(){

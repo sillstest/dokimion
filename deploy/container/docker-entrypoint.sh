@@ -29,6 +29,8 @@ set -euo pipefail
 : "${AUTH_ALB_OIDC_SIGNER_ARN:=}"      # ALB ARN for single sign-on (AlbOidcAuthProvider); empty = off
 : "${AUTH_ALB_OIDC_CLIENT_ID:=}"       # OIDC client ID of Dokimion's ALB rule; required when the ARN is set
 : "${AUTH_ALB_OIDC_CONTACT:=}"         # who SSO users without an account should ask (e.g. Bob)
+: "${AUTH_ALB_OIDC_LOGOUT_URL:=}"      # SSO logout lands here (platform's Cognito logout URL, https)
+: "${AUTH_ALB_OIDC_SESSION_COOKIE:=AWSALBAuthSessionCookie}"  # ALB rule's session cookie name
 : "${ENTITY_LOCK_TTL_MIN:=5}"
 : "${HAZELCAST_GROUP_NAME:=dokimion}"
 : "${HAZELCAST_GROUP_PASSWORD:=dokimion}"
@@ -77,7 +79,7 @@ export MONGO_URI MONGO_REPLICASET MONGO_DBNAME MONGO_USERNAME MONGO_PASSWORD \
   HAZELCAST_BACKUP_COUNT HAZELCAST_TCPIP_ENABLED STORAGE_PROVIDER QUACK_TRACKER \
   QUACK_TURNSTILE_SECRET QUACK_API_ENDPOINT QUACK_UI_URL QUACK_MULTI_ORG_MODE \
   QUACK_ORGS_ENABLED QUACK_ORG_SESSIONS_CAPACITY AUTH_ALB_OIDC_SIGNER_ARN AUTH_ALB_OIDC_CLIENT_ID \
-  AUTH_ALB_OIDC_CONTACT
+  AUTH_ALB_OIDC_CONTACT AUTH_ALB_OIDC_LOGOUT_URL AUTH_ALB_OIDC_SESSION_COOKIE
 
 envsubst < /opt/dokimion/quack.properties.tmpl > "$PROPS"
 chmod 600 "$PROPS"

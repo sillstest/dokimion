@@ -89,14 +89,11 @@ function Header({ session: sessionProp, project, onSessionChange, history }) {
       .catch(() => console.log("Unable to change organization"));
   }
 
-  function logOut() {
-    Backend.delete("user/logout")
-      .then(() => {
-        setSession(emptySession);
-        handleSessionChange(emptySession);
-        history.push("/auth");
-      })
-      .catch(error => console.log(error));
+  // The logout page decides between the SSO logout (through the AWS load balancer) and the
+  // password logout, and clears the session with a full page load either way.
+  function logOut(event) {
+    if (event) event.preventDefault();
+    history.push("/logout");
   }
 
   let profileContext;
