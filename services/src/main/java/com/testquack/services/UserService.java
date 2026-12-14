@@ -80,14 +80,16 @@ public class UserService extends BaseService<User> {
         super.beforeUpdate(session, projectId, existing, entity);
         if (existing != null) {
             checkAdminOnlyChange(session, existing, "email", existing.getEmail(), entity.getEmail());
+            checkAdminOnlyChange(session, existing, "role", existing.getRole(), entity.getRole());
         }
     }
 
     /**
-     * Only an administrator may change a user's email: under single sign-on the email IS the user's
-     * identity (the AWS sign-in is matched to the Dokimion account by it), so letting users edit their
-     * own would let them become someone else. Leaving it unchanged is always allowed; blank and
-     * missing count as the same value, and surrounding spaces are ignored.
+     * Only an administrator may change a user's email or role. The email: under single sign-on it IS
+     * the user's identity (the AWS sign-in is matched to the Dokimion account by it), so letting users
+     * edit their own would let them become someone else. The role: a user setting their own role to
+     * ADMIN would make themselves an administrator. Leaving a field unchanged is always allowed; blank
+     * and missing count as the same value, and surrounding spaces are ignored.
      */
     void checkAdminOnlyChange(Session session, User user, String field, String current, String requested) {
         if (isAdmin(session) || normalized(current).equals(normalized(requested))) {
@@ -208,6 +210,9 @@ public class UserService extends BaseService<User> {
             // null = the request leaves the field alone (anything else, "" included, is a new value)
             if (email != null) {
                 checkAdminOnlyChange(session, user, "email", user.getEmail(), email);
+            }
+            if (role != null) {
+                checkAdminOnlyChange(session, user, "role", user.getRole(), role);
             }
 	    StringBuilder exceptionMessage = new StringBuilder("");
 	    if (PasswordValidation.validatePassword(newPassword, exceptionMessage)) {

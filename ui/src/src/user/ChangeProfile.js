@@ -21,8 +21,9 @@ function ChangeProfile({ match }) {
     }
   }, [profileId]);
 
-  // Only an administrator can change an email: under SSO it is who the user is. (The server enforces
-  // this; the field is read-only here so users are not offered an edit that would be refused.)
+  // Only an administrator can change an email (under SSO it is who the user is) or a role (else
+  // anyone could make themselves an administrator). The server enforces both; the fields are
+  // read-only here so users are not offered an edit that would be refused.
   const isAdmin = Utils.isAdmin(session) === true;
 
   function handleChange(event) {
@@ -99,7 +100,13 @@ function ChangeProfile({ match }) {
             onChange={handleChange}
           />
           <label>User Role</label>
-          <select name="role" value={profile.role || ""} onChange={handleChange}>
+          <select
+            name="role"
+            value={profile.role || ""}
+            disabled={!isAdmin}
+            title={isAdmin ? undefined : "Only an administrator can change a role"}
+            onChange={handleChange}
+          >
             <option value="TESTER">TESTER</option>
             <option value="TESTDEVELOPER">TESTDEVELOPER</option>
             <option value="ADMIN">ADMINISTRATOR</option>

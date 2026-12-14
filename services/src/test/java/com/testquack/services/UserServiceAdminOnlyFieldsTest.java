@@ -11,10 +11,11 @@ import static org.junit.Assert.assertThat;
 import static org.junit.Assert.fail;
 
 /**
- * Only an administrator may change a user's email (under SSO it is who the user is). Plain unit test:
+ * Only an administrator may change a user's email (under SSO it is who the user is) or role (else
+ * anyone could make themselves an administrator). Plain unit test:
  * no Spring context or MongoDB, so it runs anywhere.
  */
-public class UserServiceAdminOnlyEmailTest {
+public class UserServiceAdminOnlyFieldsTest {
 
     private final UserService service = new UserService();
 
@@ -73,6 +74,38 @@ public class UserServiceAdminOnlyEmailTest {
         User existing = user("bob", "bob@sil.org");
         User replacement = user("bob", "bob@sil.org").withFirstName("Robert");
         service.beforeUpdate(session("bob", "TESTER"), null, existing, replacement);
+    }
+
+    // ---- role ----
+
+    @Test
+    public void userCannotMakeThemselvesAdmin() {
+        User me = user("bob", "bob@sil.org").withRole("TESTER");
+        deniedRole(() -> service.checkAdminOnlyChange(session("bob", "TESTER"), me, "role", me.getRole(), "ADMIN"));
+        User replacement = user("bob", "bob@sil.org").withRole("ADMIN");
+        deniedRole(() -> service.beforeUpdate(session("bob", "TESTER"), null, me, replacement));
+    }
+
+    @Test
+    public void userMayResubmitTheSameRole() {
+        User me = user("bob", "bob@sil.org").withRole("TESTER");
+        service.checkAdminOnlyChange(session("bob", "TESTER"), me, "role", me.getRole(), "TESTER");
+        service.beforeUpdate(session("bob", "TESTER"), null, me, user("bob", "bob@sil.org").withRole("TESTER"));
+    }
+
+    @Test
+    public void adminMayChangeARole() {
+        User other = user("bob", "bob@sil.org").withRole("TESTER");
+        service.checkAdminOnlyChange(session("ann", "ADMIN"), other, "role", other.getRole(), "TESTDEVELOPER");
+    }
+
+    private static void deniedRole(Runnable action) {
+        try {
+            action.run();
+            fail("expected the change to be refused");
+        } catch (EntityAccessDeniedException e) {
+            assertThat(e.getMessage(), containsString("Only an administrator can change the role"));
+        }
     }
 
     // ---- helpers ----
