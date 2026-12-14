@@ -25,6 +25,7 @@ public class AlbOidcTokenVerifierTest {
 
     private static final String ALB = "arn:aws:elasticloadbalancing:us-east-2:123456789012:loadbalancer/app/dokimion/50dc6c495c0c9188";
     private static final String KID = "11111111-2222-3333-4444-555555555555";
+    private static final String CLIENT = "dokimion-client-id";
     private static final long NOW = 1_800_000_000L;
 
     private KeyPair albKeys;
@@ -58,6 +59,54 @@ public class AlbOidcTokenVerifierTest {
     public void rejectsTokenFromAnotherLoadBalancer() throws Exception {
         String other = ALB.replace("dokimion", "someone-else");
         rejects(token(header("ES256", other, KID), payload("a@example.org", NOW + 60), albKeys, false), "signer");
+    }
+
+    @Test
+    public void rejectsTokenForAnotherApplicationOnTheSameLoadBalancerWithoutFetchingAKey() throws Exception {
+        // Same ALB, valid signature, but issued for another application's OIDC client.
+        rejects(token(header("ES256", ALB, KID, "other-app-client"), payload("a@example.org", NOW + 60), albKeys, false),
+                "client");
+        assertThat(keyLookups.get(), is(0));
+    }
+
+    @Test
+    public void rejectsTokenWithoutClient() throws Exception {
+        rejects(token(header("ES256", ALB, KID, null), payload("a@example.org", NOW + 60), albKeys, false), "client");
+        rejects(token(header("ES256", ALB, KID, ""), payload("a@example.org", NOW + 60), albKeys, false), "client");
+    }
+
+    @Test
+    public void clientMustMatchExactly() throws Exception {
+        rejects(token(header("ES256", ALB, KID, CLIENT.toUpperCase()), payload("a@example.org", NOW + 60), albKeys, false),
+                "client");
+        rejects(token(header("ES256", ALB, KID, CLIENT + "x"), payload("a@example.org", NOW + 60), albKeys, false),
+                "client");
+    }
+
+    @Test
+    public void clientIdIsRequired() {
+        for (String missing : new String[] {null, "", "  "}) {
+            try {
+                new AlbOidcTokenVerifier(ALB, missing, kid -> albKeys.getPublic(), fixedClock());
+                fail("expected rejection of client ID '" + missing + "'");
+            } catch (IllegalArgumentException e) {
+                assertThat(e.getMessage(), containsString("client"));
+            }
+        }
+    }
+
+    @Test
+    public void keyUrlUsesOnlyTheConfiguredRegion() {
+        AlbPublicKeyResolver resolver = new AlbPublicKeyResolver(AlbPublicKeyResolver.regionOf(ALB));
+        assertThat(resolver.keyUrl(KID), is("https://public-keys.auth.elb.us-east-2.amazonaws.com/" + KID));
+        for (String bad : new String[] {"../x", "a/b", "evil.example.com#", "a?b", "a@b", ""}) {
+            try {
+                resolver.keyUrl(bad);
+                fail("expected rejection of kid '" + bad + "'");
+            } catch (IllegalArgumentException expected) {
+                // ok
+            }
+        }
     }
 
     @Test
@@ -100,7 +149,7 @@ public class AlbOidcTokenVerifierTest {
 
     @Test
     public void rejectsWhenKeyCannotBeFetched() throws Exception {
-        AlbOidcTokenVerifier failing = new AlbOidcTokenVerifier(ALB, kid -> { throw new IllegalStateException("HTTP 503"); }, fixedClock());
+        AlbOidcTokenVerifier failing = new AlbOidcTokenVerifier(ALB, CLIENT, kid -> { throw new IllegalStateException("HTTP 503"); }, fixedClock());
         try {
             failing.verify(token(header("ES256", ALB, KID), payload("a@example.org", NOW + 60), albKeys, false));
             fail("expected rejection");
@@ -153,7 +202,7 @@ public class AlbOidcTokenVerifierTest {
             keyLookups.incrementAndGet();
             return KID.equals(kid) ? key : null;
         };
-        return new AlbOidcTokenVerifier(ALB, resolver, fixedClock());
+        return new AlbOidcTokenVerifier(ALB, CLIENT, resolver, fixedClock());
     }
 
     private static Clock fixedClock() {
@@ -167,8 +216,13 @@ public class AlbOidcTokenVerifierTest {
     }
 
     private static String header(String alg, String signer, String kid) {
+        return header(alg, signer, kid, CLIENT);
+    }
+
+    private static String header(String alg, String signer, String kid, String client) {
+        String clientField = client == null ? "" : ",\"client\":\"" + client + "\"";
         return "{\"alg\":\"" + alg + "\",\"kid\":\"" + kid + "\",\"signer\":\"" + signer
-                + "\",\"iss\":\"https://idp.example\",\"client\":\"client-id\",\"exp\":" + (NOW + 60) + "}";
+                + "\",\"iss\":\"https://idp.example\"" + clientField + ",\"exp\":" + (NOW + 60) + "}";
     }
 
     private static String payload(String email, long exp) {

@@ -25,7 +25,9 @@ import static ru.greatbit.whoru.auth.utils.HttpUtils.isTokenAccessRequest;
  * before forwarding to Dokimion.
  *
  * <p>Select it with {@code whoru.auth.provider=com.testquack.api.security.AlbOidcAuthProvider} and set
- * {@code auth.alb.oidc.signer.arn} to the ALB's ARN. With the ARN unset it behaves exactly like
+ * {@code auth.alb.oidc.signer.arn} to the ALB's ARN and {@code auth.alb.oidc.client.id} to the OIDC
+ * client ID of Dokimion's ALB rule (startup fails if the ARN is set without it, since one ALB can
+ * sign tokens for several applications). With the ARN unset it behaves exactly like
  * {@link DbAuthProvider} (SSO off), so it is safe to deploy before the ALB sign-in exists.
  *
  * <p>How it works: the ALB adds a signed {@code x-amzn-oidc-data} token to each request. When it
@@ -62,6 +64,9 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
     @Value("${auth.alb.oidc.signer.arn:}")
     private String signerArn;
 
+    @Value("${auth.alb.oidc.client.id:}")
+    private String clientId;
+
     private AlbOidcTokenVerifier verifier;
 
     @PostConstruct
@@ -70,10 +75,18 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
             logger.info("ALB single sign-on is OFF (auth.alb.oidc.signer.arn is not set); password login only");
             return;
         }
-        // A malformed ARN fails startup here rather than silently disabling SSO.
+        // The same ALB can sign tokens for other applications, so the ARN alone is not enough: refuse
+        // to start rather than accept any application's token.
+        if (isEmpty(clientId) || clientId.trim().isEmpty()) {
+            throw new IllegalStateException("auth.alb.oidc.signer.arn is set but auth.alb.oidc.client.id is not:"
+                    + " set the OIDC client ID Dokimion's ALB rule uses, or unset the ARN to turn SSO off");
+        }
+        // A malformed ARN fails startup here rather than silently disabling SSO. The key region comes
+        // from this configured ARN, never from a token.
         String region = AlbPublicKeyResolver.regionOf(signerArn);
-        verifier = new AlbOidcTokenVerifier(signerArn.trim(), new AlbPublicKeyResolver(region), Clock.systemUTC());
-        logger.info("ALB single sign-on is ON for load balancer {}", signerArn.trim());
+        verifier = new AlbOidcTokenVerifier(signerArn.trim(), clientId.trim(),
+                new AlbPublicKeyResolver(region), Clock.systemUTC());
+        logger.info("ALB single sign-on is ON for load balancer {}, client {}", signerArn.trim(), clientId.trim());
     }
 
     @Override

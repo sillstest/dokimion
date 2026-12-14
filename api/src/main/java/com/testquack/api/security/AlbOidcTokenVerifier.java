@@ -22,7 +22,12 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>header {@code alg} is ES256;</li>
  *   <li>header {@code signer} is exactly the configured ALB ARN (our load balancer, not another one);</li>
- *   <li>the ES256 signature verifies against the ALB public key for the header {@code kid};</li>
+ *   <li>header {@code client} is exactly the configured OIDC client ID. One ALB can sign tokens for
+ *       several applications (one per listener rule / client), so the signer alone does not show a
+ *       token was issued for Dokimion;</li>
+ *   <li>the ES256 signature verifies against the ALB public key for the header {@code kid}. The key
+ *       is fetched from the configured region only: no token field other than the pattern-checked
+ *       {@code kid} ever goes into the key URL;</li>
  *   <li>payload {@code exp} has not passed (60s clock-skew allowance);</li>
  *   <li>payload carries a non-empty {@code email}.</li>
  * </ul>
@@ -48,19 +53,26 @@ public final class AlbOidcTokenVerifier {
     }
 
     private final String expectedSigner;
+    private final String expectedClient;
     private final Function<String, PublicKey> keyResolver;
     private final Clock clock;
 
     /**
      * @param expectedSigner the ALB ARN that must appear as the token's {@code signer}
+     * @param expectedClient the OIDC client ID that must appear as the token's {@code client}
      * @param keyResolver    maps a {@code kid} to the ALB public key (see {@link AlbPublicKeyResolver})
      * @param clock          time source for the expiry check
      */
-    public AlbOidcTokenVerifier(String expectedSigner, Function<String, PublicKey> keyResolver, Clock clock) {
+    public AlbOidcTokenVerifier(String expectedSigner, String expectedClient,
+                                Function<String, PublicKey> keyResolver, Clock clock) {
         if (expectedSigner == null || expectedSigner.isBlank()) {
             throw new IllegalArgumentException("expectedSigner (the ALB ARN) is required");
         }
+        if (expectedClient == null || expectedClient.isBlank()) {
+            throw new IllegalArgumentException("expectedClient (the OIDC client ID) is required");
+        }
         this.expectedSigner = expectedSigner.trim();
+        this.expectedClient = expectedClient.trim();
         this.keyResolver = keyResolver;
         this.clock = clock;
     }
@@ -83,6 +95,11 @@ public final class AlbOidcTokenVerifier {
         String signer = header.path("signer").asText();
         if (!expectedSigner.equals(signer)) {
             throw new InvalidTokenException("signer '" + signer + "' is not the configured load balancer");
+        }
+        // Checked before the key fetch, so another application's tokens never cause a key lookup.
+        String client = header.path("client").asText();
+        if (!expectedClient.equals(client)) {
+            throw new InvalidTokenException("client '" + client + "' is not the configured client ID");
         }
         String kid = header.path("kid").asText();
         if (!KID.matcher(kid).matches()) {

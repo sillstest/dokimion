@@ -19,6 +19,9 @@ auth.admin.logins=${AUTH_ADMIN_LOGINS}
 # Single sign-on behind an AWS ALB (needs WHORU_AUTH_PROVIDER=com.testquack.api.security.AlbOidcAuthProvider).
 # The ALB's ARN; empty = SSO off. See AlbOidcAuthProvider.java.
 auth.alb.oidc.signer.arn=${AUTH_ALB_OIDC_SIGNER_ARN}
+# The OIDC client ID of Dokimion's ALB rule. Required when the ARN is set: the same ALB may sign
+# tokens for other applications, and only this tells Dokimion's apart.
+auth.alb.oidc.client.id=${AUTH_ALB_OIDC_CLIENT_ID}
 #Hazelcast
 entity.lock.ttl.min=${ENTITY_LOCK_TTL_MIN}
 hazelcast.group.name=${HAZELCAST_GROUP_NAME}

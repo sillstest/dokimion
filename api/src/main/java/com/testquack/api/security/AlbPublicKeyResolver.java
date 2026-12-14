@@ -56,9 +56,20 @@ public final class AlbPublicKeyResolver implements Function<String, PublicKey> {
         return cache.computeIfAbsent(kid, this::fetch);
     }
 
+    /**
+     * The key URL for a kid: the host comes only from the region given to the constructor (i.e. from
+     * configuration), never from the token. The kid is pattern-checked so it cannot change the path.
+     */
+    String keyUrl(String kid) {
+        if (kid == null || !KID.matcher(kid).matches()) {
+            throw new IllegalArgumentException("malformed kid");
+        }
+        return keyBaseUrl + kid;
+    }
+
     private PublicKey fetch(String kid) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(keyBaseUrl + kid))
+            HttpRequest request = HttpRequest.newBuilder(URI.create(keyUrl(kid)))
                     .timeout(Duration.ofSeconds(5)).GET().build();
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
