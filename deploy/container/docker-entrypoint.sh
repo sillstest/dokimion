@@ -36,6 +36,15 @@ fi
 : "${AUTH_SESSION_TTL:=6000000}"
 : "${AUTH_ADMIN_LOGIN:=admin}"
 : "${AUTH_ADMIN_LOGINS:=}"
+# Admin API token (Whoru-Api-Token header): unset or empty = a fresh random one at each start, which
+# nobody knows, so the token is effectively off. Never left empty (an empty token used to make every
+# login an admin) and never logged. A given value must be at least 32 characters.
+if [ -z "${AUTH_ADMIN_TOKEN:-}" ]; then
+  AUTH_ADMIN_TOKEN="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+elif [ "${#AUTH_ADMIN_TOKEN}" -lt 32 ]; then
+  echo "ERROR: AUTH_ADMIN_TOKEN is shorter than 32 characters; use a long random value or leave it unset." >&2
+  exit 1
+fi
 : "${AUTH_ALB_OIDC_SIGNER_ARN:=}"      # ALB ARN for single sign-on (AlbOidcAuthProvider); empty = off
 : "${AUTH_ALB_OIDC_CLIENT_ID:=}"       # OIDC client ID of Dokimion's ALB rule; required when the ARN is set
 : "${AUTH_ALB_OIDC_CONTACT:=}"         # who SSO users without an account should ask (e.g. Bob)
@@ -82,7 +91,7 @@ fi
 
 export MONGO_URI MONGO_REPLICASET MONGO_DBNAME MONGO_USERNAME MONGO_PASSWORD \
   WHORU_AUTH_PROVIDER WHORU_SESSION_PROVIDER STUB_LOGIN AUTH_DOMAIN AUTH_SESSION_TTL \
-  AUTH_ADMIN_LOGIN AUTH_ADMIN_PASSWORD AUTH_ADMIN_LOGINS ENTITY_LOCK_TTL_MIN \
+  AUTH_ADMIN_LOGIN AUTH_ADMIN_PASSWORD AUTH_ADMIN_LOGINS AUTH_ADMIN_TOKEN ENTITY_LOCK_TTL_MIN \
   HAZELCAST_GROUP_NAME HAZELCAST_GROUP_PASSWORD HAZELCAST_TTL_SEC HAZELCAST_PORT \
   HAZELCAST_BACKUP_COUNT HAZELCAST_TCPIP_ENABLED STORAGE_PROVIDER QUACK_TRACKER \
   QUACK_API_ENDPOINT QUACK_UI_URL QUACK_MULTI_ORG_MODE \

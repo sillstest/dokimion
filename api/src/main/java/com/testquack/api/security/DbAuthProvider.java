@@ -17,6 +17,7 @@ import ru.greatbit.whoru.auth.error.UnauthorizedException;
 import ru.greatbit.whoru.auth.providers.BaseDbAuthProvider;
 import ru.greatbit.utils.string.StringUtils;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -48,6 +49,40 @@ public class DbAuthProvider extends BaseDbAuthProvider {
     protected UserService userService;
 
     private volatile boolean legacyAdminPasswordWarned;
+
+    /**
+     * The admin API token every build shipped until 2026-12 (auth.admin.token=abc in the war). An
+     * admin session made with it has the token as its ID, so it outlives a token change.
+     */
+    static final String RETIRED_DEFAULT_ADMIN_TOKEN = "abc";
+
+    /** Shortest admin token accepted; the container generates 64 hex characters when none is set. */
+    static final int MIN_ADMIN_TOKEN_LENGTH = 32;
+
+    /**
+     * Refuses a weak admin token (the old public default, or anything short) rather than run with it,
+     * and drops a session left over from the old default, which would otherwise stay an admin session
+     * for anyone sending "Whoru-Api-Token: abc" (or the cookie whoruSessionId=abc) until it expired.
+     * An empty token is fine: it means no admin token at all.
+     */
+    @PostConstruct
+    void checkAdminToken() {
+        if (!isEmpty(adminToken)) {
+            if (adminToken.length() < MIN_ADMIN_TOKEN_LENGTH || adminToken.equals(RETIRED_DEFAULT_ADMIN_TOKEN)) {
+                throw new IllegalStateException("auth.admin.token is too weak: use at least " + MIN_ADMIN_TOKEN_LENGTH
+                        + " random characters, or leave it empty to turn the admin token off");
+            }
+        } else {
+            logger.info("No admin API token configured (auth.admin.token is empty): token admin access is off");
+        }
+        try {
+            if (sessionProvider.removeSession(RETIRED_DEFAULT_ADMIN_TOKEN) != null) {
+                logger.warn("Removed a leftover admin session created with the retired default admin token");
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Could not check for a leftover session of the retired default admin token: {}", e.toString());
+        }
+    }
 
     @Override
     protected Person getAdminPerson(String token) {
@@ -139,7 +174,7 @@ public class DbAuthProvider extends BaseDbAuthProvider {
         final String password = emptyIfNull(request.getParameter(PARAM_PASSWORD));
 
         final String token = emptyIfNull(request.getHeader(TOKEN_KEY));
-        if ((login.equals(adminLogin) && adminPasswordMatches(password)) || token.equals(adminToken)){
+        if ((login.equals(adminLogin) && adminPasswordMatches(password)) || isAdminToken(token)){
             Session adminSession = (Session) new Session().withIsAdmin(true).
                     withId(
                             isEmpty(token) ? UUID.randomUUID().toString() : token
@@ -192,7 +227,7 @@ public class DbAuthProvider extends BaseDbAuthProvider {
 
     @Override
     protected Person findPersonByApiToken(String token) {
-        if (!isEmpty(token) && token.equals(adminToken)){
+        if (isAdminToken(token)){
             return new Person().withLogin(adminLogin).withFirstName("admin");
         }
         throw new UnauthorizedException();
