@@ -1,6 +1,7 @@
 # Deploying Dokimion on the paranext/k8s-platform nonprod cluster
 
-**Status:** proposal. **Model:** `ptreg-dev` (the Paratext Registry dev workload) — it is the closest
+**Status:** deployed to nonprod; SSO (Part 4) built and live. Current state and next steps:
+[Status — 2026-12-15](#status--2026-12-15) at the end. **Model:** `ptreg-dev` (the Paratext Registry dev workload) — it is the closest
 existing app: Mongo StatefulSet + ECR image + Secrets Manager + VirtualService + Cognito at the shared ALB.
 
 This replaces the standalone **ALB-Ingress** model in `deploy/eks/` (`40-ingress.yaml`, `apply.sh`,
@@ -305,6 +306,12 @@ spec:
 
 # Part 4 — SSO sign-in (app-side, after go-live)
 
+> **Built** as `com.testquack.api.security.AlbOidcAuthProvider` (live on nonprod since v1.00.3; see
+> the status section at the end). The design notes below are the original proposal; the decisions
+> they left open were: unknown SSO user → turned away with a message (no auto-create); token trusted
+> only if signed by the configured ALB **and** issued for the configured client ID, with the key
+> fetched from the region in the configured ARN.
+
 **Recommended:** a new Dokimion login provider that trusts the load balancer, so a user who has
 signed in at Cognito is logged straight into Dokimion with no second password prompt. Without this,
 Part 1's `addProtectedApp` still gives *two* logins (Cognito at the ALB, then Dokimion's own form) —
@@ -376,7 +383,8 @@ Cognito bypass (or an in-cluster URL that skips the ALB) plus seeding the fixtur
 # Deploy order
 1. k8s-platform: add catalog entry + CDK stack + `addProtectedApp`; `cdk deploy` → creates ECR, IRSA
    role, Secrets Manager secret (PLACEHOLDER), Cognito app client + ALB rule + DNS CNAME.
-2. Set the real `AUTH_ADMIN_PASSWORD` (AES ciphertext) by hand in Secrets Manager.
+2. Set the real `AUTH_ADMIN_PASSWORD` by hand in Secrets Manager: the PBKDF2 hash from
+   `java com.testquack.api.security.AdminPasswordHash '<password>'` (the old AES ciphertext still works, with a warning).
 3. dokimion: push the app image to the new ECR (CI OIDC job).
 4. k8s-platform: add the Argo CD manifests + VirtualService + argocd.yaml; Argo syncs `dokimion`.
 5. Browse `https://dokimion.nonprod.aws.paratext.org` → Cognito → Dokimion login (admin + the hash’s password).
@@ -392,3 +400,61 @@ Cognito bypass (or an in-cluster URL that skips the ALB) plus seeding the fixtur
   Dokimion account — reject vs. auto-create-with-default-role; (b) the ALB public-key/issuer the token
   verifier trusts (regional ALB signing endpoint for `us-east-2`); (c) whether go-live ships with
   Option A (two logins) and Part 4 follows, or Part 4 blocks go-live.
+
+---
+
+# Status — 2026-12-15
+
+## Releases (ECR tags, from the Release workflow)
+| Tag | Commit | What |
+|---|---|---|
+| v1.00.3 | `64510496` | SSO provider, SSO-denied page, SSO logout, Turnstile removed, admin-only email/role, admin API token off by default |
+| v1.00.4 | `2d8e5abc` | Fix: SSO user lookup read the empty `user` collection, so every SSO user got "no Dokimion account". Now reads `users` |
+| v1.00.5 | `42a2aff6` (includes `1badf0e9`) | Password hardening, below |
+
+v1.00.3 was verified on nonprod (forged token, admin token and logout checks passed; sign-in failed on
+the lookup bug). v1.00.4 and v1.00.5 are tagged; **SSO sign-in on nonprod is not yet confirmed** with
+either. Re-run the SSO checks there after deploying v1.00.5.
+
+## What v1.00.5 changes
+- **Password login is refused on the public URL.** A request carrying `x-amzn-oidc-data` (i.e. through
+  the ALB) gets 401 for any login name or password, before any password is checked, the admin's
+  included. Through a port-forward (no header) the admin password login still works.
+- **Forgot-password** no longer changes the password: it emails a temporary password that works once
+  within 1 hour (then a new password is required) and the current password keeps working. One email
+  per login per 15 minutes, the same answer for unknown logins, refused through the ALB. Pending
+  temporary passwords are kept in the Mongo collection `password_resets`.
+- **No password hashes in sessions or logs.** Sessions (returned by `/user/login`, `/user/session`)
+  no longer carry the hash, and the repository no longer prints whole User objects.
+- **Fixes along the way:** a login no longer wipes the user's API token; deleted users can no longer
+  sign in with a password; a password failing the rules is no longer accepted because it contains `&`.
+- On the public URL the login page sends the browser to `/` or to the SSO-denied page instead of
+  showing a form that cannot work.
+
+## Environment variables (ConfigMap / Secrets Manager)
+| Variable | Required | Notes |
+|---|---|---|
+| `AUTH_ALB_OIDC_SIGNER_ARN` | yes, for SSO | ALB ARN. Setting it switches the provider to `AlbOidcAuthProvider` |
+| `AUTH_ALB_OIDC_CLIENT_ID` | yes, with the ARN | Cognito app client ID of Dokimion's ALB rule; startup fails without it |
+| `AUTH_ALB_OIDC_LOGOUT_URL` | recommended | Absolute `https://` URL (Cognito logout → AWS access portal) |
+| `AUTH_ALB_OIDC_CONTACT` | optional | Who users should ask; default "a Dokimion administrator" |
+| `AUTH_ALB_OIDC_SESSION_COOKIE` | optional | Default `AWSALBAuthSessionCookie` |
+| `AUTH_ADMIN_TOKEN` | optional | Admin API token; default is a random value at each start. If set, at least 32 characters |
+| `AUTH_ADMIN_PASSWORD` | yes | PBKDF2 hash (`AdminPasswordHash.java`) |
+
+## Next steps
+1. Deploy v1.00.5 to nonprod and check: an SSO user with an account signs in; one without gets the
+   "No Dokimion access" message; password login through the public URL is refused; the admin
+   password login through a port-forward works; logout.
+2. **Email for forgot-password.** `SendEmail.java` still has its SMTP account and password written
+   into the code. Plan: rotate that app password; store `SMTP_USERNAME` / `SMTP_PASSWORD` in this
+   workload's Secrets Manager secret, mapped through `secret-provider-class.yaml` and the Deployment
+   `env:` like `AUTH_ADMIN_PASSWORD`; then change `SendEmail.java` to read them (not done yet; until
+   then the secret entries are unused). Consider sending from an account the team controls (an SIL
+   mailbox or Amazon SES) instead.
+3. Open questions:
+   - Make user deletion admin-only and drop the `locked` flag writes? (Only `userCanDelete` reads it.)
+   - `.gitignore` has `*/target/`, which misses nested `whoru/*/target/`; `**/target/` would cover it.
+   - Not investigated: an E2E (Selenium) failure on `64510496` (2026-12-15 00:50 UTC) and two
+     "Rebuild check" runs left pending/in progress.
+
