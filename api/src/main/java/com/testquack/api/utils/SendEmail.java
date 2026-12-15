@@ -4,7 +4,9 @@ import java.util.Properties;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.PasswordAuthentication;
@@ -14,26 +16,62 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
 /**
- * Sends the forgot-password email through Gmail SMTP (STARTTLS on 587).
+ * Sends the forgot-password email through Gmail SMTP (STARTTLS on 587). It is the only email
+ * Dokimion sends.
  *
  * The account and its app password come from the environment, never from the code:
  *   SMTP_USERNAME  the sending Gmail address
  *   SMTP_PASSWORD  its Google app password
- * In the cluster both come from the workload's Secrets Manager secret. If either is
- * missing the email is not sent and an error is logged; nothing else changes.
+ * Both set: email is on. Neither set: email is off, which is the intended setup behind the ALB
+ * sign-in (forgot-password is refused there anyway); callers check {@link #isEnabled()} and do
+ * nothing. Only one set: also off, with a warning at startup, since that is a mistake.
+ * The values are read once, at startup.
  */
+@Component
 public class SendEmail {
 
     private static final Logger logger = LoggerFactory.getLogger(SendEmail.class);
 
+    static final String USERNAME_VAR = "SMTP_USERNAME";
+    static final String PASSWORD_VAR = "SMTP_PASSWORD";
+
     private static final String SMTP_HOST = "smtp.gmail.com";
     private static final String SMTP_PORT = "587";
 
-    public static void send(String emailTo, String passwordCode) {
-        String username = System.getenv("SMTP_USERNAME");
-        String password = System.getenv("SMTP_PASSWORD");
-        if (isBlank(username) || isBlank(password)) {
-            logger.error("Forgot-password email not sent: SMTP_USERNAME or SMTP_PASSWORD is not set");
+    private final String username;
+    private final String password;
+
+    public SendEmail() {
+        this(System.getenv(USERNAME_VAR), System.getenv(PASSWORD_VAR));
+    }
+
+    SendEmail(String username, String password) {
+        this.username = isBlank(username) ? null : username.trim();
+        this.password = isBlank(password) ? null : password;
+    }
+
+    /** True only when both the account and its password are set. */
+    public boolean isEnabled() {
+        return username != null && password != null;
+    }
+
+    @PostConstruct
+    void logStatus() {
+        if (isEnabled()) {
+            logger.info("Email is on: forgot-password emails are sent from {}", username);
+        } else if (username == null && password == null) {
+            logger.info("Email is off ({} and {} are not set): forgot-password is unavailable",
+                    USERNAME_VAR, PASSWORD_VAR);
+        } else {
+            logger.warn("Email is off: {} is set but {} is not; set both to send forgot-password emails",
+                    username != null ? USERNAME_VAR : PASSWORD_VAR,
+                    username != null ? PASSWORD_VAR : USERNAME_VAR);
+        }
+    }
+
+    /** Sends the temporary-password email. Does nothing when email is off; callers check first. */
+    public void send(String emailTo, String passwordCode) {
+        if (!isEnabled()) {
             return;
         }
 
@@ -48,10 +86,12 @@ public class SendEmail {
         properties.put("mail.smtp.timeout", "10000");
         properties.put("mail.smtp.writetimeout", "10000");
 
+        String user = username;
+        String pass = password;
         Session session = Session.getInstance(properties, new jakarta.mail.Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {
-                return new PasswordAuthentication(username, password);
+                return new PasswordAuthentication(user, pass);
             }
         });
 

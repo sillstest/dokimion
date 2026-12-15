@@ -67,6 +67,12 @@ public class UserResource extends BaseResource<User> {
     @Autowired
     private PasswordResetService passwordResets;
 
+    @Autowired
+    private SendEmail sendEmail;
+
+    /** Body of the 503 answer to forgot-password when email is off; the UI shows its own text for it. */
+    static final String EMAIL_OFF = "Password reset by email is not available on this server";
+
     private static final Logger logger = LoggerFactory.getLogger(UserResource.class);
 
     @Value("${quack.ui.url}")
@@ -133,12 +139,22 @@ public class UserResource extends BaseResource<User> {
      * at most one email per login per PasswordResetService.COOLDOWN. The answer is the same
      * whether or not the login exists (no account discovery). Refused, like password login,
      * on requests through the ALB sign-in.
+     *
+     * When email is off (SMTP_USERNAME / SMTP_PASSWORD unset, see SendEmail) it answers 503 for
+     * every login alike, before looking the login up, and issues no temporary password: one that
+     * cannot be delivered would only sit in password_resets.
      */
     @POST
     @Path("/forgot_password")
     public Response sendEmail(@QueryParam("login") String login) {
         if (authProvider instanceof AlbOidcAuthProvider sso && sso.passwordsOffFor(request)) {
             throw new UnauthorizedException(AlbOidcAuthProvider.PASSWORD_LOGIN_REFUSED);
+        }
+        if (!sendEmail.isEnabled()) {
+            logger.info("Forgot password for login '{}' (ip={}): email is off; nothing issued",
+                    LogText.safe(login), HttpUtils.getRemoteAddr(request, BaseAuthProvider.IP_HEADER));
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                    .type(MediaType.TEXT_PLAIN).entity(EMAIL_OFF).build();
         }
         String outcome;
         User user = isEmpty(login) ? null : findUserForReset(login.trim());
@@ -150,7 +166,7 @@ public class UserResource extends BaseResource<User> {
                 // In the background: an answer that waited on the mail server would take longer
                 // for real accounts than for unknown logins, giving them away by timing.
                 String email = user.getEmail().trim();
-                CompletableFuture.runAsync(() -> SendEmail.send(email, temporaryPassword));
+                CompletableFuture.runAsync(() -> sendEmail.send(email, temporaryPassword));
                 outcome = "temporary password emailed";
             } else {
                 outcome = "one was sent less than " + PasswordResetService.COOLDOWN.toMinutes()

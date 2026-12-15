@@ -441,23 +441,26 @@ either. Re-run the SSO checks there after deploying v1.00.5.
 | `AUTH_ALB_OIDC_SESSION_COOKIE` | optional | Default `AWSALBAuthSessionCookie` |
 | `AUTH_ADMIN_TOKEN` | optional | Admin API token; default is a random value at each start. If set, at least 32 characters |
 | `AUTH_ADMIN_PASSWORD` | yes | PBKDF2 hash (`AdminPasswordHash.java`) |
-| `SMTP_USERNAME` | for forgot-password | Sending Gmail address (secret) |
-| `SMTP_PASSWORD` | for forgot-password | Its Google app password (secret) |
+| `SMTP_USERNAME` | no; **unset on nonprod** | Sending Gmail address. With `SMTP_PASSWORD`, turns forgot-password email on |
+| `SMTP_PASSWORD` | no; **unset on nonprod** | Its Google app password (secret). Both unset = email off |
 
 ## Next steps
 1. Deploy v1.00.5 to nonprod and check: an SSO user with an account signs in; one without gets the
    "No Dokimion access" message; password login through the public URL is refused; the admin
    password login through a port-forward works; logout.
-2. **Email for forgot-password.** Done in the code: the Gmail app password that was written into
-   `SendEmail.java` has been revoked and replaced (2026-12-15), and `SendEmail.java` now reads
-   `SMTP_USERNAME` / `SMTP_PASSWORD` from the environment (no email is sent, and an error is logged,
-   if either is missing). It also now uses STARTTLS on 587; the old settings opened direct SSL on
-   587 and probably never sent mail. Still to do, outside this repo:
-   - Add `SMTP_USERNAME` (`dokimionapplication@gmail.com`) and `SMTP_PASSWORD` (the new app
-     password) to the Secrets Manager secret by hand (not in the CDK `secretObjectValue`).
-   - In k8s-platform, map both keys in `secret-provider-class.yaml` and the Deployment `env:`,
-     like `AUTH_ADMIN_PASSWORD`.
-   - Consider sending from an account the team controls (an SIL mailbox or Amazon SES) instead.
+2. **Email: off on the new server (decided 2026-12-15).** The Gmail app password that was written
+   into `SendEmail.java` has been revoked and replaced, and the code now reads `SMTP_USERNAME` /
+   `SMTP_PASSWORD` from the environment. **Nonprod leaves both unset**, so email is off: the only
+   email Dokimion sends is forgot-password, and through the ALB that is refused anyway (v1.00.5).
+   With email off:
+   - Startup logs `Email is off (SMTP_USERNAME and SMTP_PASSWORD are not set)`; only one of the
+     two set is also off, with a warning.
+   - `POST /api/user/forgot_password` answers 503 for every login (through a port-forward; through
+     the ALB it is still 401), issues no temporary password and writes nothing to `password_resets`.
+     The forgot-password page says reset by email is not available and to ask an administrator.
+   - Nothing to add to Secrets Manager or to k8s-platform's `secret-provider-class.yaml`.
+   To turn email on later, set both (from a secret, never the ConfigMap). The code now uses STARTTLS
+   on 587; the old settings opened direct SSL on 587 and probably never sent mail.
 3. Open questions:
    - Make user deletion admin-only and drop the `locked` flag writes? (Only `userCanDelete` reads it.)
    - `.gitignore` has `*/target/`, which misses nested `whoru/*/target/`; `**/target/` would cover it.

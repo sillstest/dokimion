@@ -19,10 +19,20 @@ function ForgotPassword() {
         // The server answers the same whether or not the login exists.
         setMessage(
           "If that login has an email address, a temporary password has been sent to it. " +
-            "It works once, within an hour; your current password still works."
+            "It works once, within an hour; your current password still works.",
         );
       })
-      .catch(() => setMessage("Error: Unable to send a temporary password"));
+      .catch(error => {
+        // 503: this server has no email set up, so it cannot send temporary passwords.
+        if (error && String(error.message).startsWith("Request failed (503)")) {
+          setMessage(
+            "Password reset by email is not available on this server. " +
+              "Ask a Dokimion administrator to set a new password for you.",
+          );
+          return;
+        }
+        setMessage("Error: Unable to send a temporary password");
+      });
   }
 
   return (
