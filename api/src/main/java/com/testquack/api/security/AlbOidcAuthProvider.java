@@ -335,9 +335,7 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
     }
 
     private Session ssoSessionFor(String email, HttpServletRequest request) {
-        List<User> matches = userService.findAll().stream()
-                .filter(u -> !u.isDeleted() && u.getEmail() != null && u.getEmail().trim().equalsIgnoreCase(email))
-                .collect(Collectors.toList());
+        List<User> matches = userService.findActiveByEmail(email);
         if (matches.isEmpty()) {
             logger.info("SSO user {} has no Dokimion account; not signing in", email);
             request.setAttribute(PROBLEM_ATTR, new Problem(SsoProblem.NO_ACCOUNT, email));

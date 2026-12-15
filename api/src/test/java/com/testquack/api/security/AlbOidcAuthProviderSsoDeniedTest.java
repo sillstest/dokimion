@@ -1,6 +1,7 @@
 package com.testquack.api.security;
 
 import com.testquack.beans.User;
+import com.testquack.dal.UserRepository;
 import com.testquack.services.UserService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,6 +31,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.nullValue;
@@ -63,12 +65,29 @@ public class AlbOidcAuthProviderSsoDeniedTest {
         provider.verifier = new AlbOidcTokenVerifier(ALB, CLIENT, kid -> albKeys.getPublic(),
                 Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC));
         provider.contact = "Bob";
-        provider.userService = new UserService() {
-            @Override
-            public List<User> findAll() {
-                return users;
-            }
-        };
+        // A real UserService over a fake repository: only the dal query is faked (it is tested
+        // against MongoDB in UserRepositoryEmailLookupTest). Spring Data's findAll() reads the
+        // wrong collection, so the fake fails the test if anything calls it.
+        UserService userService = new UserService();
+        UserRepository repository = (UserRepository) Proxy.newProxyInstance(
+                UserRepository.class.getClassLoader(), new Class<?>[]{UserRepository.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "usersWithEmail":
+                            String wanted = ((String) args[1]).trim();
+                            return users.stream()
+                                    .filter(u -> u.getEmail() != null && u.getEmail().trim().equalsIgnoreCase(wanted))
+                                    .collect(Collectors.toList());
+                        case "find":
+                            return users;
+                        default:
+                            throw new AssertionError("unexpected UserRepository." + method.getName());
+                    }
+                });
+        Field repositoryField = UserService.class.getDeclaredField("repository");
+        repositoryField.setAccessible(true);
+        repositoryField.set(userService, repository);
+        provider.userService = userService;
         Field sessionField = BaseAuthProvider.class.getDeclaredField("sessionProvider");
         sessionField.setAccessible(true);
         sessionField.set(provider, sessions);

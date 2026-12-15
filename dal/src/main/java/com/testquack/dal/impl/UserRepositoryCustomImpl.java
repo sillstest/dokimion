@@ -5,7 +5,9 @@ import com.testquack.dal.UserRepositoryCustom;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.apache.commons.lang3.StringUtils.isEmpty;
 
@@ -33,6 +35,16 @@ public class UserRepositoryCustomImpl extends CommonRepositoryImpl<User>
         );
         Query query = new Query(criteria);
         query.limit(20);
+        return mongoOperations.find(query, User.class, getCollectionName(organizationId, null));
+    }
+
+    @Override
+    public List<User> usersWithEmail(String organizationId, String email) {
+        if (email == null || email.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        String exact = "^\\s*" + Pattern.quote(email.trim()) + "\\s*$";
+        Query query = new Query(Criteria.where("email").regex(exact, "i"));
         return mongoOperations.find(query, User.class, getCollectionName(organizationId, null));
     }
 }

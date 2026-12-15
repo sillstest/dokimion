@@ -18,9 +18,9 @@ import ru.greatbit.whoru.auth.Person;
 
 import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 
 import static java.lang.String.format;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
@@ -256,13 +256,25 @@ public class UserService extends BaseService<User> {
         return repository.find(organizationId,null, filter).stream().findFirst().orElseThrow(EntityNotFoundException::new);
     }
 
+    /**
+     * All users in the "users" collection. Uses the custom repository (as the other lookups
+     * do), not Spring Data's derived findAll(), which reads the default "user" collection.
+     */
     public List<User> findAll() {
+        List<User> users = repository.find(null, null, new Filter());
+        return users == null ? Collections.emptyList() : users;
+    }
 
-        List<User> usersList = StreamSupport.stream(repository.findAll().spliterator(), false).collect(Collectors.toList());
-        for (User user : usersList) {
+    /**
+     * Users that are not deleted and whose email equals the given one, ignoring case and
+     * surrounding whitespace.
+     */
+    public List<User> findActiveByEmail(String email) {
+        List<User> users = repository.usersWithEmail(null, email);
+        if (users == null) {
+            return Collections.emptyList();
         }
-        return usersList;
-        //return StreamSupport.stream(repository.findAll().spliterator(), false).collect(Collectors.toList());
+        return users.stream().filter(u -> !u.isDeleted()).collect(Collectors.toList());
     }
 
     public List<User> suggestUsers(String organizationId, String literal) {
