@@ -441,17 +441,23 @@ either. Re-run the SSO checks there after deploying v1.00.5.
 | `AUTH_ALB_OIDC_SESSION_COOKIE` | optional | Default `AWSALBAuthSessionCookie` |
 | `AUTH_ADMIN_TOKEN` | optional | Admin API token; default is a random value at each start. If set, at least 32 characters |
 | `AUTH_ADMIN_PASSWORD` | yes | PBKDF2 hash (`AdminPasswordHash.java`) |
+| `SMTP_USERNAME` | for forgot-password | Sending Gmail address (secret) |
+| `SMTP_PASSWORD` | for forgot-password | Its Google app password (secret) |
 
 ## Next steps
 1. Deploy v1.00.5 to nonprod and check: an SSO user with an account signs in; one without gets the
    "No Dokimion access" message; password login through the public URL is refused; the admin
    password login through a port-forward works; logout.
-2. **Email for forgot-password.** `SendEmail.java` still has its SMTP account and password written
-   into the code. Plan: rotate that app password; store `SMTP_USERNAME` / `SMTP_PASSWORD` in this
-   workload's Secrets Manager secret, mapped through `secret-provider-class.yaml` and the Deployment
-   `env:` like `AUTH_ADMIN_PASSWORD`; then change `SendEmail.java` to read them (not done yet; until
-   then the secret entries are unused). Consider sending from an account the team controls (an SIL
-   mailbox or Amazon SES) instead.
+2. **Email for forgot-password.** Done in the code: the Gmail app password that was written into
+   `SendEmail.java` has been revoked and replaced (2026-12-15), and `SendEmail.java` now reads
+   `SMTP_USERNAME` / `SMTP_PASSWORD` from the environment (no email is sent, and an error is logged,
+   if either is missing). It also now uses STARTTLS on 587; the old settings opened direct SSL on
+   587 and probably never sent mail. Still to do, outside this repo:
+   - Add `SMTP_USERNAME` (`dokimionapplication@gmail.com`) and `SMTP_PASSWORD` (the new app
+     password) to the Secrets Manager secret by hand (not in the CDK `secretObjectValue`).
+   - In k8s-platform, map both keys in `secret-provider-class.yaml` and the Deployment `env:`,
+     like `AUTH_ADMIN_PASSWORD`.
+   - Consider sending from an account the team controls (an SIL mailbox or Amazon SES) instead.
 3. Open questions:
    - Make user deletion admin-only and drop the `locked` flag writes? (Only `userCanDelete` reads it.)
    - `.gitignore` has `*/target/`, which misses nested `whoru/*/target/`; `**/target/` would cover it.

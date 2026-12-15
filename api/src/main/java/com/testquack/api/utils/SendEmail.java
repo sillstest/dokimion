@@ -2,6 +2,9 @@ package com.testquack.api.utils;
 
 import java.util.Properties;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import jakarta.mail.Message;
 import jakarta.mail.MessagingException;
 import jakarta.mail.PasswordAuthentication;
@@ -10,75 +13,67 @@ import jakarta.mail.Transport;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
+/**
+ * Sends the forgot-password email through Gmail SMTP (STARTTLS on 587).
+ *
+ * The account and its app password come from the environment, never from the code:
+ *   SMTP_USERNAME  the sending Gmail address
+ *   SMTP_PASSWORD  its Google app password
+ * In the cluster both come from the workload's Secrets Manager secret. If either is
+ * missing the email is not sent and an error is logged; nothing else changes.
+ */
 public class SendEmail {
 
+    private static final Logger logger = LoggerFactory.getLogger(SendEmail.class);
+
+    private static final String SMTP_HOST = "smtp.gmail.com";
+    private static final String SMTP_PORT = "587";
+
     public static void send(String emailTo, String passwordCode) {
+        String username = System.getenv("SMTP_USERNAME");
+        String password = System.getenv("SMTP_PASSWORD");
+        if (isBlank(username) || isBlank(password)) {
+            logger.error("Forgot-password email not sent: SMTP_USERNAME or SMTP_PASSWORD is not set");
+            return;
+        }
 
-        // Recipient's email ID needs to be mentioned.
-        String username = "dokimionapplication@gmail.com";
-        String password = "lloufleltofimtby";
-
-        // Assuming you are sending email from through gmails smtp
-
-        // Get system properties
         Properties properties = new Properties();
-
-	// Setup mail server
-        properties.put("mail.smtp.host", "smtp.gmail.com");
+        properties.put("mail.smtp.host", SMTP_HOST);
+        properties.put("mail.smtp.port", SMTP_PORT);
+        properties.put("mail.smtp.auth", "true");
         properties.put("mail.smtp.starttls.enable", "true");
-        properties.put("mail.smtp.port", "587"); 
-	properties.put("mail.smtp.auth", "true");
-	properties.put("mail.smtp.socketFactory.port", "true");
-        properties.put("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory");
+        properties.put("mail.smtp.starttls.required", "true");
+        properties.put("mail.smtp.ssl.checkserveridentity", "true");
+        properties.put("mail.smtp.connectiontimeout", "10000");
+        properties.put("mail.smtp.timeout", "10000");
+        properties.put("mail.smtp.writetimeout", "10000");
 
-        Session session = Session.getInstance(properties,
-                        new jakarta.mail.Authenticator() {
-                           protected PasswordAuthentication getPasswordAuthentication() {
-                              return new PasswordAuthentication(username, password);
-                           }
-                        });
-
-	System.out.println("After session instantiation"); 
-
-        // Used to debug SMTP issues
-        //session.setDebug(true);
-
-	System.out.println("After session setDebug");
+        Session session = Session.getInstance(properties, new jakarta.mail.Authenticator() {
+            @Override
+            protected PasswordAuthentication getPasswordAuthentication() {
+                return new PasswordAuthentication(username, password);
+            }
+        });
 
         try {
-            // Create a default MimeMessage object.
             MimeMessage message = new MimeMessage(session);
-
-	    System.out.println("After MimeMessage constructor");
-
-            // Set From: header field of the header.
             message.setFrom(new InternetAddress(username));
-
-            // Set To: header field of the header.
             message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(emailTo));
-
-            // Set Subject: header field
             message.setSubject("Dokimion temporary password");
-
-            // Now set the actual message
             message.setText("Someone asked for a temporary Dokimion password for your account.\n\n"
                     + "Temporary password: " + passwordCode + "\n\n"
                     + "It works once, within the next hour. After signing in with it you will be asked "
                     + "to choose a new password.\n\n"
                     + "Your current password still works. If you did not ask for this, ignore this email.");
-
-            System.out.println("sending...");
-
-            // Send message
             Transport.send(message);
-            System.out.println("after Transport send");
-
-        } catch (MessagingException mex) {
-            mex.printStackTrace();
-        } catch (Exception ex) {
-            ex.printStackTrace();
-	}
-
+            logger.info("Forgot-password email sent");
+        } catch (MessagingException e) {
+            // The message only, not the stack: it can carry the SMTP server's reply but never the password.
+            logger.error("Forgot-password email failed: {}", e.getMessage());
+        }
     }
 
+    private static boolean isBlank(String s) {
+        return s == null || s.trim().isEmpty();
+    }
 }
