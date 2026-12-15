@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { withRouter } from "../common/withRouter";
 import qs from "qs";
 import Backend from "../services/backend";
@@ -9,6 +9,22 @@ function Login({ location, onSessionChange }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+
+  // Through the AWS load balancer's sign-in, SSO is the login and the server refuses passwords
+  // here: send the browser on instead of showing a form that cannot work. Only on a definite
+  // answer ("signed-in" or a problem), never "no-sso", so this and /sso-denied cannot loop.
+  useEffect(() => {
+    Backend.get("user/sso-status")
+      .then(status => {
+        if (status.albSignIn !== "true") return;
+        if (status.status === "signed-in") {
+          window.location = "/";
+        } else if (status.status && status.status !== "no-sso") {
+          window.location = "/sso-denied";
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   function handleSubmit(event) {
     event.preventDefault();

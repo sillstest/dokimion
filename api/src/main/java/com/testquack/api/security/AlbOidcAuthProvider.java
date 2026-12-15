@@ -212,6 +212,42 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
     }
 
     /**
+     * The /user/login and /user/auth endpoints. On a request that came through the ALB sign-in
+     * (it carries the ALB header), SSO is the login: a login name or password is refused before
+     * any password (the admin's included) is checked, so nobody who can pass the ALB can guess
+     * passwords through it. The password login stays open where the header is absent, i.e. the
+     * port-forward that bypasses the ALB. Refused whether or not the header verifies: refusing is
+     * never the unsafe choice. With SSO off (no ARN) nothing changes.
+     */
+    @Override
+    public Session doAuth(HttpServletRequest request, HttpServletResponse response) {
+        if (refusesPasswordLogin(request)) {
+            logger.warn("Refused password sign-in for login '{}' on a request through the ALB sign-in (ip={})",
+                    forLog(request.getParameter(PARAM_LOGIN)), HttpUtils.getRemoteAddr(request, IP_HEADER));
+            throw new UnauthorizedException(PASSWORD_LOGIN_REFUSED);
+        }
+        return super.doAuth(request, response);
+    }
+
+    static final String PASSWORD_LOGIN_REFUSED =
+            "Password sign-in is not available here: Dokimion uses your AWS sign-in.";
+
+    // A client-supplied value in a log line: no line breaks (no forged log lines), bounded length.
+    static String forLog(String value) {
+        if (value == null) {
+            return "";
+        }
+        String flat = value.replaceAll("\\p{Cntrl}", "?");
+        return flat.length() > 64 ? flat.substring(0, 64) + "..." : flat;
+    }
+
+    boolean refusesPasswordLogin(HttpServletRequest request) {
+        return verifier != null
+                && !isEmpty(request.getHeader(AlbOidcTokenVerifier.HEADER))
+                && (!isEmpty(request.getParameter(PARAM_LOGIN)) || !isEmpty(request.getParameter(PARAM_PASSWORD)));
+    }
+
+    /**
      * Called by doAuth (the /user/login and /user/auth endpoints). A login with a login name goes
      * through the normal password path, which keeps the admin fallback working. Without one, an
      * SSO user is signed in and given the session cookie here, since these endpoints set it themselves.

@@ -10,6 +10,7 @@ import org.junit.Before;
 import org.junit.Test;
 import ru.greatbit.whoru.auth.RedirectResponse;
 import ru.greatbit.whoru.auth.Session;
+import ru.greatbit.whoru.auth.error.UnauthorizedException;
 import ru.greatbit.whoru.auth.providers.BaseAuthProvider;
 import ru.greatbit.whoru.auth.providers.InmemSessionProvider;
 import ru.greatbit.whoru.auth.utils.HttpUtils;
@@ -299,6 +300,87 @@ public class AlbOidcAuthProviderSsoDeniedTest {
         return user;
     }
 
+    // --- Password login through the ALB sign-in is refused ---
+
+    private static final String ADMIN_PASSWORD = "Correct-Horse-9";
+
+    private void enableAdminLogin() throws Exception {
+        Field login = BaseAuthProvider.class.getDeclaredField("adminLogin");
+        login.setAccessible(true);
+        login.set(provider, "admin");
+        Field password = BaseAuthProvider.class.getDeclaredField("adminPassword");
+        password.setAccessible(true);
+        password.set(provider, AdminPasswordHash.hash(ADMIN_PASSWORD));
+    }
+
+    private static Map<String, String> credentials(String login, String password) {
+        Map<String, String> params = new HashMap<>();
+        if (login != null) params.put("login", login);
+        if (password != null) params.put("password", password);
+        return params;
+    }
+
+    @Test
+    public void correctAdminPasswordIsRefusedThroughTheAlb() throws Exception {
+        enableAdminLogin();
+        HttpServletRequest request = request(signedToken("matt@example.org"), Map.of(), Map.of(),
+                credentials("admin", ADMIN_PASSWORD));
+        try {
+            provider.doAuth(request, response(new ArrayList<>()));
+            fail("password login through the ALB must be refused");
+        } catch (UnauthorizedException e) {
+            assertThat(e.getMessage(), is(AlbOidcAuthProvider.PASSWORD_LOGIN_REFUSED));
+        }
+        assertThat(sessions.getAllSessions().size(), is(0));
+    }
+
+    @Test
+    public void passwordLoginIsRefusedEvenWhenTheHeaderDoesNotVerify() throws Exception {
+        enableAdminLogin();
+        for (Map<String, String> params : List.of(credentials("admin", ADMIN_PASSWORD),
+                credentials("someone", null), credentials(null, "guess"))) {
+            HttpServletRequest request = request("garbage", Map.of(), Map.of(), params);
+            assertThat(provider.refusesPasswordLogin(request), is(true));
+            try {
+                provider.doAuth(request, response(new ArrayList<>()));
+                fail("refused: " + params.keySet());
+            } catch (UnauthorizedException expected) {
+                assertThat(expected.getMessage(), is(AlbOidcAuthProvider.PASSWORD_LOGIN_REFUSED));
+            }
+        }
+    }
+
+    @Test
+    public void adminPasswordStillWorksWithoutTheHeader() throws Exception {
+        enableAdminLogin();
+        HttpServletRequest request = request(null, Map.of(), Map.of(), credentials("admin", ADMIN_PASSWORD));
+        assertThat(provider.refusesPasswordLogin(request), is(false));
+        Session session = provider.doAuth(request, response(new ArrayList<>()));
+        assertThat(session.isIsAdmin(), is(true));
+    }
+
+    @Test
+    public void ssoSignInWithoutCredentialsIsNotRefused() throws Exception {
+        users.add(user("matt", "matt@example.org", false));
+        HttpServletRequest request = request(signedToken("matt@example.org"));
+        assertThat(provider.refusesPasswordLogin(request), is(false));
+        assertThat(provider.doAuth(request, response(new ArrayList<>())).getName(), is("matt"));
+    }
+
+    @Test
+    public void withSsoOffTheHeaderChangesNothing() throws Exception {
+        provider.verifier = null;
+        assertThat(provider.refusesPasswordLogin(
+                request("garbage", Map.of(), Map.of(), credentials("admin", ADMIN_PASSWORD))), is(false));
+    }
+
+    @Test
+    public void loggedLoginHasNoLineBreaksAndIsBounded() {
+        assertThat(AlbOidcAuthProvider.forLog("admin\nFAKE log line\r"), is("admin?FAKE log line?"));
+        assertThat(AlbOidcAuthProvider.forLog(null), is(""));
+        assertThat(AlbOidcAuthProvider.forLog("x".repeat(100)).length(), is(67));
+    }
+
     private HttpServletRequest request(String oidcData) {
         return request(oidcData, Map.of());
     }
@@ -324,6 +406,12 @@ public class AlbOidcAuthProviderSsoDeniedTest {
     /** A request carrying the given x-amzn-oidc-data header (none if null), other headers and cookies. */
     private static HttpServletRequest request(String oidcData, Map<String, String> otherHeaders,
                                               Map<String, String> cookies) {
+        return request(oidcData, otherHeaders, cookies, Map.of());
+    }
+
+    /** As above, with query/form parameters (e.g. login and password). */
+    private static HttpServletRequest request(String oidcData, Map<String, String> otherHeaders,
+                                              Map<String, String> cookies, Map<String, String> params) {
         Map<String, String> headers = new HashMap<>();
         otherHeaders.forEach((k, v) -> headers.put(k.toLowerCase(Locale.ROOT), v));
         if (oidcData != null) {
@@ -337,6 +425,7 @@ public class AlbOidcAuthProviderSsoDeniedTest {
                         case "getAttribute": return attributes.get((String) args[0]);
                         case "setAttribute": attributes.put((String) args[0], args[1]); return null;
                         case "getRemoteAddr": return "10.0.0.1";
+                        case "getParameter": return params.get((String) args[0]);
                         case "getCookies":
                             return cookies.isEmpty() ? null : cookies.entrySet().stream()
                                     .map(e -> new Cookie(e.getKey(), e.getValue())).toArray(Cookie[]::new);
