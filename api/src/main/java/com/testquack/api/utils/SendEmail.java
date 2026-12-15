@@ -58,10 +58,14 @@ public class SendEmail {
             message.setRecipients(Message.RecipientType.TO, InternetAddress.parse(emailTo));
 
             // Set Subject: header field
-            message.setSubject("Dokimion Forgot Password code");
+            message.setSubject("Dokimion temporary password");
 
             // Now set the actual message
-            message.setText("Dokimion Forgot Password code: " + passwordCode);
+            message.setText("Someone asked for a temporary Dokimion password for your account.\n\n"
+                    + "Temporary password: " + passwordCode + "\n\n"
+                    + "It works once, within the next hour. After signing in with it you will be asked "
+                    + "to choose a new password.\n\n"
+                    + "Your current password still works. If you did not ask for this, ignore this email.");
 
             System.out.println("sending...");
 

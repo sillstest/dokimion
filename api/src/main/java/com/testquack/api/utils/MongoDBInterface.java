@@ -64,7 +64,6 @@ public class MongoDBInterface  {
       person.setLogin(user.getString("login"));
       person.setFirstName(user.getString("firstName"));
       person.setLastName(user.getString("lastName"));
-      person.setPassword(user.getString("password"));
 
       return person;
    }

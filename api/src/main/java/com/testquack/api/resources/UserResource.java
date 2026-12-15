@@ -10,6 +10,15 @@ import com.testquack.beans.Filter;
 import com.testquack.beans.User;
 import com.testquack.services.BaseService;
 import com.testquack.services.UserService;
+import com.testquack.services.PasswordResetService;
+import com.testquack.services.errors.EntityNotFoundException;
+import com.testquack.api.utils.LogText;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import ru.greatbit.whoru.auth.error.UnauthorizedException;
+import ru.greatbit.whoru.auth.providers.BaseAuthProvider;
+import java.util.concurrent.CompletableFuture;
+import static org.apache.commons.lang3.StringUtils.isEmpty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import ru.greatbit.utils.string.StringUtils;
@@ -54,6 +63,11 @@ public class UserResource extends BaseResource<User> {
 
     @Autowired
     private UserService service;
+
+    @Autowired
+    private PasswordResetService passwordResets;
+
+    private static final Logger logger = LoggerFactory.getLogger(UserResource.class);
 
     @Value("${quack.ui.url}")
     private String baseUiUrl;
@@ -113,67 +127,47 @@ public class UserResource extends BaseResource<User> {
 	}
     }
 
+    /**
+     * Forgot password. Emails the account a temporary password (see PasswordResetService) and
+     * does NOT change its password, so a stranger who knows a login cannot lock its owner out;
+     * at most one email per login per PasswordResetService.COOLDOWN. The answer is the same
+     * whether or not the login exists (no account discovery). Refused, like password login,
+     * on requests through the ALB sign-in.
+     */
     @POST
     @Path("/forgot_password")
     public Response sendEmail(@QueryParam("login") String login) {
+        if (authProvider instanceof AlbOidcAuthProvider sso && sso.passwordsOffFor(request)) {
+            throw new UnauthorizedException(AlbOidcAuthProvider.PASSWORD_LOGIN_REFUSED);
+        }
+        String outcome;
+        User user = isEmpty(login) ? null : findUserForReset(login.trim());
+        if (user == null || user.isDeleted() || isEmpty(user.getEmail())) {
+            outcome = "no such account with an email; nothing sent";
+        } else {
+            String temporaryPassword = PasswordGeneration.generatePassword();
+            if (passwordResets.issue(user.getLogin(), temporaryPassword)) {
+                // In the background: an answer that waited on the mail server would take longer
+                // for real accounts than for unknown logins, giving them away by timing.
+                String email = user.getEmail().trim();
+                CompletableFuture.runAsync(() -> SendEmail.send(email, temporaryPassword));
+                outcome = "temporary password emailed";
+            } else {
+                outcome = "one was sent less than " + PasswordResetService.COOLDOWN.toMinutes()
+                        + " minutes ago; nothing sent";
+            }
+        }
+        logger.info("Forgot password for login '{}' (ip={}): {}", LogText.safe(login),
+                HttpUtils.getRemoteAddr(request, BaseAuthProvider.IP_HEADER), outcome);
+        return Response.ok().build();
+    }
 
-
-       if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
-            getService().getMongoUsername(),
-            getService().getMongoPassword(),
-            getService().getMongoDBName(),
-            login) == false) {
-
-
-            return Response.serverError().entity("sendEmail - APIValidation error").build();
-       }
-
-
-
-
-       Duration deltaTime = Duration.ZERO;
-       Instant beginTime = Instant.now();
-
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-       beginTime = Instant.now();
-       String email = mongoDBInterface.getEmail(login);
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-
-
-       JSONObject jsonObj = new JSONObject();
-       jsonObj.put("email", email);
-
-       String newPassword = PasswordGeneration.generatePassword();
-
-       // create new session
-       beginTime = Instant.now();
-       Person person = mongoDBInterface.getPerson(login);
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-
-       beginTime = Instant.now();
-       if (service.changeProfile(login, newPassword,
-			         "", "", "", "") == false) {
-          System.out.println("UserResource::sendEmail - fail in service.changeProfile");
-          return Response.serverError().entity("ChangeProfile Failed").build();
-       }
-
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-       beginTime = Instant.now();
-       SendEmail.send(email, newPassword);
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-
-       return Response.ok().build();
-
+    private User findUserForReset(String login) {
+        try {
+            return service.findOne(null, new Filter().withField("login", login));
+        } catch (EntityNotFoundException e) {
+            return null;
+        }
     }
 
     @POST

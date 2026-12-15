@@ -11,11 +11,18 @@ function ForgotPassword() {
     event.preventDefault();
 
     Backend.postPlain("user/forgot_password?login=" + encodeURIComponent(login))
-      .then(() => {
-        setMessage("Success: Sent temporary password email for login");
-        window.location = decodeURI("/");
+      .then(response => {
+        if (response && response.ok === false) {
+          setMessage("Error: Unable to send a temporary password");
+          return;
+        }
+        // The server answers the same whether or not the login exists.
+        setMessage(
+          "If that login has an email address, a temporary password has been sent to it. " +
+            "It works once, within an hour; your current password still works."
+        );
       })
-      .catch(() => setMessage("Error: Unable to retrieve email for login"));
+      .catch(() => setMessage("Error: Unable to send a temporary password"));
   }
 
   return (

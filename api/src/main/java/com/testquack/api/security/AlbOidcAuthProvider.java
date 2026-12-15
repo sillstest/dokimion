@@ -3,6 +3,7 @@ package com.testquack.api.security;
 import com.hazelcast.core.HazelcastInstanceNotActiveException;
 import com.testquack.beans.User;
 import org.springframework.beans.factory.annotation.Value;
+import com.testquack.api.utils.LogText;
 import ru.greatbit.whoru.auth.Person;
 import ru.greatbit.whoru.auth.RedirectResponse;
 import ru.greatbit.whoru.auth.Session;
@@ -223,28 +224,26 @@ public class AlbOidcAuthProvider extends DbAuthProvider {
     public Session doAuth(HttpServletRequest request, HttpServletResponse response) {
         if (refusesPasswordLogin(request)) {
             logger.warn("Refused password sign-in for login '{}' on a request through the ALB sign-in (ip={})",
-                    forLog(request.getParameter(PARAM_LOGIN)), HttpUtils.getRemoteAddr(request, IP_HEADER));
+                    LogText.safe(request.getParameter(PARAM_LOGIN)), HttpUtils.getRemoteAddr(request, IP_HEADER));
             throw new UnauthorizedException(PASSWORD_LOGIN_REFUSED);
         }
         return super.doAuth(request, response);
     }
 
-    static final String PASSWORD_LOGIN_REFUSED =
+    public static final String PASSWORD_LOGIN_REFUSED =
             "Password sign-in is not available here: Dokimion uses your AWS sign-in.";
 
-    // A client-supplied value in a log line: no line breaks (no forged log lines), bounded length.
-    static String forLog(String value) {
-        if (value == null) {
-            return "";
-        }
-        String flat = value.replaceAll("\\p{Cntrl}", "?");
-        return flat.length() > 64 ? flat.substring(0, 64) + "..." : flat;
+    boolean refusesPasswordLogin(HttpServletRequest request) {
+        return passwordsOffFor(request)
+                && (!isEmpty(request.getParameter(PARAM_LOGIN)) || !isEmpty(request.getParameter(PARAM_PASSWORD)));
     }
 
-    boolean refusesPasswordLogin(HttpServletRequest request) {
-        return verifier != null
-                && !isEmpty(request.getHeader(AlbOidcTokenVerifier.HEADER))
-                && (!isEmpty(request.getParameter(PARAM_LOGIN)) || !isEmpty(request.getParameter(PARAM_PASSWORD)));
+    /**
+     * Whether passwords are out of use for this request: SSO is on and the request came through
+     * the ALB sign-in (verified or not). Password login and forgot-password are refused then.
+     */
+    public boolean passwordsOffFor(HttpServletRequest request) {
+        return verifier != null && !isEmpty(request.getHeader(AlbOidcTokenVerifier.HEADER));
     }
 
     /**

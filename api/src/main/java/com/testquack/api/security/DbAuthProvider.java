@@ -3,6 +3,7 @@ package com.testquack.api.security;
 import com.testquack.dal.aes;
 import com.testquack.beans.Filter;
 import com.testquack.beans.User;
+import com.testquack.services.PasswordResetService;
 import com.testquack.services.UserService;
 import com.testquack.services.errors.EntityNotFoundException;
 import com.hazelcast.core.HazelcastInstanceNotActiveException;
@@ -47,6 +48,10 @@ public class DbAuthProvider extends BaseDbAuthProvider {
 
     @Autowired
     protected UserService userService;
+
+    // Forgot-password's temporary passwords. Not required, so tests can build a provider without it.
+    @Autowired(required = false)
+    protected PasswordResetService passwordResets;
 
     private volatile boolean legacyAdminPasswordWarned;
 
@@ -123,23 +128,31 @@ public class DbAuthProvider extends BaseDbAuthProvider {
             throw new UnauthorizedException("Incorrect login or password");
         }
 
-        Person person;
-        if (login.equalsIgnoreCase(this.adminLogin) && adminPasswordMatches(password)) {
-            person = getAdminPerson(login, password);
-        } else {
-            person = findPersonByLogin(login);
+        // Checked against the user record itself: sessions (and so the Person built below) do not
+        // carry the password hash. The admin signs in through doAuth, never here.
+        User user = findUserByLogin(login);
+        if (user == null || !login.equals(user.getLogin()) || user.isDeleted()) {
+            throw new UnauthorizedException("Incorrect login or password");
         }
-
-        if (person!= null
-                && login.equals(person.getLogin())
-                && person.isActive()
-		&& StringUtils.getMd5String(password + login).equals(person.getPassword())) {
-                //&& getMd5(password, login).equals(person.getPassword())){
-
-            return dbAuthAs(login, response, person);
+        if (passwordMatches(user, password)) {
+            if (passwordResets != null) {
+                passwordResets.clear(login); // they remembered it: an emailed temporary one is moot
+            }
+        } else if (passwordResets != null && passwordResets.consume(login, password)) {
+            userService.adoptTemporaryPassword(login, password);
+            user.setPasswordChangeRequired(true);
+            logger.info("{} signed in with a temporary password and must choose a new one", login);
         } else {
-		throw new UnauthorizedException("Incorrect login or password");
-	}
+            throw new UnauthorizedException("Incorrect login or password");
+        }
+        return dbAuthAs(login, response, convertUser(user));
+    }
+
+    private static boolean passwordMatches(User user, String password) throws NoSuchAlgorithmException {
+        String stored = user.getPassword();
+        return !isEmpty(stored) && MessageDigest.isEqual(
+                StringUtils.getMd5String(password + user.getLogin()).getBytes(StandardCharsets.UTF_8),
+                stored.getBytes(StandardCharsets.UTF_8));
     }
 
     private Session dbAuthAs(String login, HttpServletResponse response, Person person) {
@@ -235,11 +248,15 @@ public class DbAuthProvider extends BaseDbAuthProvider {
 
     @Override
     protected Person findPersonByLogin(String login) {
+        User user = findUserByLogin(login);
+        return user == null ? null : convertUser(user);
+    }
 
-        // Unknown login is an ordinary failed sign-in: return null (-> 401) rather than letting
-        // EntityNotFoundException reach authImpl, which logs it as an ERROR with a stack trace.
+    // The stored user record (password hash included), or null for an unknown login: an ordinary
+    // failed sign-in (-> 401), not an EntityNotFoundException that authImpl would log as an ERROR.
+    private User findUserByLogin(String login) {
         try {
-            return convertUser(userService.findOne(null, new Filter().withField("login", login)));
+            return userService.findOne(null, new Filter().withField("login", login));
         } catch (EntityNotFoundException e) {
             return null;
         }
@@ -286,7 +303,8 @@ public class DbAuthProvider extends BaseDbAuthProvider {
                 withLogin(user.getLogin()).
                 withActive(true).
                 withDefaultPassword(user.isPasswordChangeRequired()).
-                withPassword(user.getPassword()).
+                // No password hash: the Person goes into the session, which is returned to the
+                // browser (/user/login, /user/session) and kept in the session store.
                 withRoles(user.getRole());
     }
 }

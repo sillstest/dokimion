@@ -1,7 +1,9 @@
 package com.testquack.api.security;
 
+import com.testquack.api.utils.LogText;
 import com.testquack.beans.User;
 import com.testquack.dal.UserRepository;
+import com.testquack.services.PasswordResetService;
 import com.testquack.services.UserService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,6 +55,8 @@ public class AlbOidcAuthProviderSsoDeniedTest {
 
     private KeyPair albKeys;
     private final List<User> users = new ArrayList<>();
+    private final List<String> adopted = new ArrayList<>();
+    private final Map<String, String> pendingResets = new HashMap<>();
     private AlbOidcAuthProvider provider;
     private final InmemSessionProvider sessions = new InmemSessionProvider();
 
@@ -69,7 +73,29 @@ public class AlbOidcAuthProviderSsoDeniedTest {
         // A real UserService over a fake repository: only the dal query is faked (it is tested
         // against MongoDB in UserRepositoryEmailLookupTest). Spring Data's findAll() reads the
         // wrong collection, so the fake fails the test if anything calls it.
-        UserService userService = new UserService();
+        UserService userService = new UserService() {
+            @Override
+            public void adoptTemporaryPassword(String login, String temporaryPassword) {
+                adopted.add(login + ":" + temporaryPassword);
+            }
+        };
+        // Forgot-password's store, in memory (PasswordResetServiceTest covers the real one).
+        provider.passwordResets = new PasswordResetService() {
+            @Override
+            public boolean issue(String login, String temporaryPassword) {
+                return pendingResets.putIfAbsent(login, temporaryPassword) == null;
+            }
+
+            @Override
+            public boolean consume(String login, String password) {
+                return password != null && pendingResets.remove(login, password);
+            }
+
+            @Override
+            public void clear(String login) {
+                pendingResets.remove(login);
+            }
+        };
         UserRepository repository = (UserRepository) Proxy.newProxyInstance(
                 UserRepository.class.getClassLoader(), new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> {
@@ -376,9 +402,86 @@ public class AlbOidcAuthProviderSsoDeniedTest {
 
     @Test
     public void loggedLoginHasNoLineBreaksAndIsBounded() {
-        assertThat(AlbOidcAuthProvider.forLog("admin\nFAKE log line\r"), is("admin?FAKE log line?"));
-        assertThat(AlbOidcAuthProvider.forLog(null), is(""));
-        assertThat(AlbOidcAuthProvider.forLog("x".repeat(100)).length(), is(67));
+        assertThat(LogText.safe("admin\nFAKE log line\r"), is("admin?FAKE log line?"));
+        assertThat(LogText.safe(null), is(""));
+        assertThat(LogText.safe("x".repeat(100)).length(), is(67));
+    }
+
+    // --- Password sign-in: checked against the user record; sessions carry no hash ---
+
+    private static final String MATT_PASSWORD = "Zq8!mWp3rT";
+
+    private User mattWithPassword() {
+        User matt = user("matt", "matt@example.org", false);
+        matt.setPassword(UserService.encryptPassword(MATT_PASSWORD, "matt"));
+        users.add(matt);
+        return matt;
+    }
+
+    private Session passwordLogin(String login, String password) {
+        return provider.doAuth(request(null, Map.of(), Map.of(), credentials(login, password)),
+                response(new ArrayList<>()));
+    }
+
+    @Test
+    public void passwordSignInSessionCarriesNoHash() {
+        mattWithPassword();
+        Session session = passwordLogin("matt", MATT_PASSWORD);
+        assertThat(session.getName(), is("matt"));
+        assertThat(session.getPerson().getPassword(), is(nullValue()));
+    }
+
+    @Test
+    public void ssoSessionCarriesNoHash() throws Exception {
+        mattWithPassword();
+        Session session = provider.getSession(request(signedToken("matt@example.org")));
+        assertThat(session.getName(), is("matt"));
+        assertThat(session.getPerson().getPassword(), is(nullValue()));
+    }
+
+    @Test
+    public void wrongPasswordIsRefused() {
+        mattWithPassword();
+        try {
+            passwordLogin("matt", "Wrong-Pass-1");
+            fail("wrong password accepted");
+        } catch (UnauthorizedException expected) {
+        }
+    }
+
+    @Test
+    public void deletedUserCannotSignInWithPassword() {
+        mattWithPassword().setDeleted(true);
+        try {
+            passwordLogin("matt", MATT_PASSWORD);
+            fail("deleted user signed in");
+        } catch (UnauthorizedException expected) {
+        }
+    }
+
+    @Test
+    public void temporaryPasswordSignsInOnceAndRequiresAChange() {
+        mattWithPassword();
+        pendingResets.put("matt", "Tmp-Pass-1234567");
+        Session session = passwordLogin("matt", "Tmp-Pass-1234567");
+        assertThat(session.getPerson().isDefaultPassword(), is(true));
+        assertThat(adopted, is(List.of("matt:Tmp-Pass-1234567")));
+        assertThat(pendingResets.isEmpty(), is(true));
+        sessions.removeSession(session.getId());
+        try {
+            passwordLogin("matt", "Tmp-Pass-1234567"); // the fake adopt does not store it
+            fail("temporary password worked twice");
+        } catch (UnauthorizedException expected) {
+        }
+    }
+
+    @Test
+    public void currentPasswordKeepsWorkingAndDropsAPendingReset() {
+        mattWithPassword();
+        pendingResets.put("matt", "Tmp-Pass-1234567");
+        assertThat(passwordLogin("matt", MATT_PASSWORD).getName(), is("matt"));
+        assertThat(pendingResets.isEmpty(), is(true));
+        assertThat(adopted.isEmpty(), is(true));
     }
 
     private HttpServletRequest request(String oidcData) {
