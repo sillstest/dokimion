@@ -74,9 +74,6 @@ System.out.flush();
 
     @Override
     public E save(String organizationId, String projectId, E entity) {
-System.out.println("CommonRepositoryImpl::save - entity: " + entity);
-System.out.flush();
-
 if (entity instanceof Project) {
    Project proj = (Project)entity;
    if (proj.getReadWriteUsers() == null || proj.getReadWriteUsers().size() == 0) {
@@ -123,8 +120,6 @@ System.out.println("CommonRepositoryImpl::findOne - getEntityClass: " + getEntit
 System.out.println("CommonRepositoryImpl::findOne - id: " + id);
 System.out.flush();
         E e = mongoOperations.findOne(new Query(Criteria.where("id").is(id)), getEntityClass(), getCollectionName(organizationId, projectId));
-System.out.println("CommonRepositoryImpl::findOne - after findOne, entity: " + e);
-System.out.flush();
         return e;
         //return mongoOperations.findOne(new Query(Criteria.where("id").is(id)), getEntityClass(), getCollectionName(organizationId, projectId));
     }

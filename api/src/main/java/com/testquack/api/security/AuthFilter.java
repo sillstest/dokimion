@@ -69,7 +69,7 @@ public class AuthFilter implements ContainerRequestFilter, ContainerResponseFilt
         }
         if (authProvider.isAuthenticated(request)){
             final Session session = authProvider.getSession(request);
-            logger.debug(format("Session exists: %s, login %s", session.getId(), session.getName()));
+            logger.debug(format("Session exists for login %s", session.getName()));
             if (session.getPerson().getLogin() != null && !userRepository.exists(userService.getCurrOrganizationId(session),null, session.getPerson().getLogin())) {
                 userRepository.save(
                         userService.getCurrOrganizationId(session),
