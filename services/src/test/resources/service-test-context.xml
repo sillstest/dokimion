@@ -6,9 +6,8 @@
 
     <import resource="classpath:service-context.xml"/>
 
-    <bean id="embedMongo" class="ru.yandex.qatools.embed.service.MongoEmbeddedService" init-method="start">
-        <constructor-arg name="replicaSet" value="localhost:37017"/>
-        <constructor-arg name="mongoDatabaseName" value="test"/>
+    <bean id="embedMongo" class="com.testquack.services.EmbeddedMongod" init-method="start" destroy-method="stop">
+        <constructor-arg value="37017"/>
     </bean>
 
     <bean id="props" class="org.springframework.beans.factory.config.PropertyPlaceholderConfigurer">
