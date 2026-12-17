@@ -5,12 +5,12 @@
 # build+deploy box, launched as the current user (e.g. from VS Code).
 #
 # This mirrors what `deploy.sh <N> <prod|test>` ends up running, but in place:
-#   - server: jetty-runner + quack.war on JDK 21, config read from /etc/dokimion
+#   - server: dokimion-server (embedded Jetty 12) + quack.war on JDK 21, config read from /etc/dokimion
 #   - ui    : react-scripts dev server (npm start) with the test/prod .env, and
 #             TinyMCE staged into public/ (the step `npm start` alone omits).
 #
 # PREREQUISITE: build first ->  config/common/mvn_build.sh
-#   (produces assembly/target/quack.war, assembly/target/lib/jetty-runner.jar,
+#   (produces assembly/target/quack.war, assembly/target/lib/dokimion-server.jar,
 #    and ui/src/node_modules + ui/src/build)
 #
 # USAGE:
@@ -70,12 +70,14 @@ for c in /opt/jdk-21/bin/java \
 done
 JAVA_BIN="${JAVA_BIN:-/usr/bin/java}"
 if ! "$JAVA_BIN" -version 2>&1 | grep -q '"21'; then
-  echo "WARNING: no JDK 21 found; using $JAVA_BIN ($("$JAVA_BIN" -version 2>&1 | head -1))" >&2
+  # Spring 6 / Jetty 12 cannot run on JDK 11 (the usual /usr/bin/java here).
+  echo "ERROR: no JDK 21 found ($JAVA_BIN is $("$JAVA_BIN" -version 2>&1 | head -1)); run config/common/install_jdk21.sh or export JAVA_BIN" >&2
+  exit 1
 fi
 
 # ---- prerequisite build artifacts -----------------------------------------
 WAR="$ROOT/assembly/target/quack.war"
-RUNNER="$ROOT/assembly/target/lib/jetty-runner.jar"
+RUNNER="$ROOT/assembly/target/lib/dokimion-server.jar"
 for f in "$WAR" "$RUNNER"; do
   [ -f "$f" ] || { echo "ERROR: missing $f -- run config/common/mvn_build.sh first" >&2; exit 1; }
 done
@@ -90,10 +92,10 @@ for p in 8080 3000; do
   fi
 done
 
-# ---- 1. SERVER: jetty-runner + quack.war on JDK 21 -------------------------
+# ---- 1. SERVER: dokimion-server (embedded Jetty 12) + quack.war on JDK 21 -------------------------
 # (same flags as config/production/dokimion3/startup_dokimion_server.sh, minus the
 #  JMX monitoring block, which is not needed for a local run)
-echo "starting server: $JAVA_BIN ... jetty-runner.jar quack.war  -> :8080"
+echo "starting server: $JAVA_BIN ... dokimion-server.jar quack.war  -> :8080"
 cd "$ROOT"
 nohup "$JAVA_BIN" \
   -Dspring.hazelcast.enable=false \
