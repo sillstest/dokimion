@@ -25,7 +25,6 @@ import DeleteUser from "../user/DeleteUser";
 import OrgSelect from "../user/OrgSelect";
 import Events from "../audit/Events";
 import Redirect from "../common/Redirect";
-import ForgotPassword from "../user/ForgotPassword";
 
 // Wrapper needed for the one route that builds requestUrl from a dynamic param.
 function ChangeProfileRedirectRoute() {
@@ -69,7 +68,6 @@ function Main({ onProjectChange, onSessionChange }) {
         <Route path="/user/changepass/:profileId" element={<ChangeProfile />} />
 
         <Route path="/login" element={<Login onProjectChange={onProjectChange} onSessionChange={onSessionChange} />} />
-        <Route path="/forgot_password" element={<ForgotPassword />} />
 
         <Route path="/:project/testcases/new" element={<TestCaseForm onProjectChange={onProjectChange} />} />
         <Route path="/projects/:project" element={<Project onProjectChange={onProjectChange} />} />

@@ -2,9 +2,7 @@ package com.testquack.api.resources;
 
 import com.testquack.api.utils.TurnstileProperties;
 import com.testquack.api.utils.APIValidation;
-import com.testquack.api.utils.PasswordGeneration;
 import com.testquack.api.utils.MongoDBInterface;
-import com.testquack.api.utils.SendEmail;
 import com.testquack.api.utils.FilterUtils;
 import com.testquack.beans.ChangeProfileRequest;
 import com.testquack.beans.Filter;
@@ -26,8 +24,6 @@ import ru.greatbit.whoru.auth.SessionProvider;
 
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
-import java.time.Duration;
-import java.time.Instant;
 import org.json.*;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.core.MediaType;
@@ -121,73 +117,6 @@ public class UserResource extends BaseResource<User> {
 	} catch(Exception e) {
            return Response.serverError().entity("UserResource::delete exception").build();
 	}
-    }
-
-    @POST
-    @Path("/forgot_password")
-    public Response sendEmail(@QueryParam("login") String login,
-                              @QueryParam("recaptcha") String recaptcha) {
-
-
-       if (APIValidation.checkLoginId(getService().getMongoReplicaSet(),
-            getService().getMongoUsername(),
-            getService().getMongoPassword(),
-            getService().getMongoDBName(),
-            login) == false) {
-
-
-            return Response.serverError().entity("sendEmail - APIValidation error").build();
-       }
-       
-
-       if (sendVerifyRecaptchaMessage(recaptcha) == false) {
-            return Response.serverError().entity("UserResource::sendEmail - Invalid ReCaptcha").build();
-       }
-
-
-       Duration deltaTime = Duration.ZERO;
-       Instant beginTime = Instant.now();
-
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-       beginTime = Instant.now();
-       String email = mongoDBInterface.getEmail(login);
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-
-
-       JSONObject jsonObj = new JSONObject();
-       jsonObj.put("email", email);
-
-       String newPassword = PasswordGeneration.generatePassword();
-
-       // create new session
-       beginTime = Instant.now();
-       Person person = mongoDBInterface.getPerson(login);
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-
-       beginTime = Instant.now();
-       if (service.changeProfile(login, newPassword,
-			         "", "", "", "") == false) {
-          System.out.println("UserResource::sendEmail - fail in service.changeProfile");
-          return Response.serverError().entity("ChangeProfile Failed").build();
-       }
-
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-       beginTime = Instant.now();
-       SendEmail.send(email, newPassword);
-       deltaTime = Duration.between(beginTime, Instant.now());
-
-
-
-       return Response.ok().build();
-
     }
 
     @POST

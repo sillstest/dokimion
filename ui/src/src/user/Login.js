@@ -3,7 +3,6 @@ import { withRouter } from "../common/withRouter";
 import qs from "qs";
 import Backend from "../services/backend";
 import Turnstile from "react-turnstile";
-import { LinkButtons, forgotButton } from "./components";
 import ControlledPopup from "../common/ControlledPopup";
 
 function Login({ location, onSessionChange }) {
@@ -80,7 +79,6 @@ function Login({ location, onSessionChange }) {
           Sign in
         </button>
       </form>
-      <LinkButtons buttonStyle={forgotButton} buttonText="Forgot Password" link="/forgot_password" />
     </div>
   );
 }
