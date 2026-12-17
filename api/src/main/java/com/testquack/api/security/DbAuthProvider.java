@@ -17,6 +17,7 @@ import ru.greatbit.whoru.auth.error.UnauthorizedException;
 import ru.greatbit.whoru.auth.providers.BaseDbAuthProvider;
 import ru.greatbit.utils.string.StringUtils;
 
+import javax.annotation.PostConstruct;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -48,6 +49,79 @@ public class DbAuthProvider extends BaseDbAuthProvider {
     private UserService userService;
 
     private volatile boolean legacyAdminPasswordWarned;
+
+    /**
+     * The admin API token every build shipped until 2026-12 (auth.admin.token=abc in the war). An
+     * admin session made with it has the token as its ID, so it outlives a token change.
+     */
+    static final String RETIRED_DEFAULT_ADMIN_TOKEN = "abc";
+
+    /** Shortest admin token accepted; the container generates 64 hex characters when none is set. */
+    static final int MIN_ADMIN_TOKEN_LENGTH = 32;
+
+    /**
+     * Refuses a weak admin token (the old public default, or anything short) rather than run with it,
+     * and drops a session left over from the old default, which would otherwise stay an admin session
+     * for anyone sending "Whoru-Api-Token: abc" (or the cookie whoruSessionId=abc) until it expired.
+     * An empty token is fine: it means no admin token at all.
+     */
+    @PostConstruct
+    void checkAdminToken() {
+        if (!isEmpty(adminToken)) {
+            if (adminToken.length() < MIN_ADMIN_TOKEN_LENGTH || adminToken.equals(RETIRED_DEFAULT_ADMIN_TOKEN)) {
+                throw new IllegalStateException("auth.admin.token is too weak: use at least " + MIN_ADMIN_TOKEN_LENGTH
+                        + " random characters, or leave it empty to turn the admin token off");
+            }
+        } else {
+            logger.info("No admin API token configured (auth.admin.token is empty): token admin access is off");
+        }
+        try {
+            if (sessionProvider.removeSession(RETIRED_DEFAULT_ADMIN_TOKEN) != null) {
+                logger.warn("Removed a leftover admin session created with the retired default admin token");
+            }
+        } catch (RuntimeException e) {
+            logger.warn("Could not check for a leftover session of the retired default admin token: {}", e.toString());
+        }
+    }
+
+    /**
+     * Whether a request's token is the admin token. False whenever either is empty: doAuth reads a
+     * missing header as "", so a plain equals() with an empty setting made every login an admin.
+     * Constant-time, so the comparison does not leak how much of a guess was right.
+     * (On main this lives in whoru's BaseAuthProvider; this branch uses the whoru 1.9 jar, so it
+     * lives here, with authByToken below overriding the jar's plain-equals() version.)
+     */
+    protected boolean isAdminToken(String token) {
+        if (isEmpty(adminToken) || isEmpty(token)) {
+            return false;
+        }
+        return MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), adminToken.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Same as whoru 1.9 BaseDbAuthProvider.authByToken, but with {@link #isAdminToken}. */
+    @Override
+    public Session authByToken(HttpServletRequest request, HttpServletResponse response) {
+        String token = HttpUtils.getTokenValueFromHeaders(request);
+
+        if (!isEmpty(token)) {
+            Person person;
+            if (isAdminToken(token)) {
+                person = getAdminPerson(token);
+            } else {
+                person = findPersonByApiToken(token);
+            }
+            if (person != null) {
+                Session existedSession = sessionProvider.getSessionById(token);
+                if (existedSession == null) {
+                    Session session = (Session) new Session().withTimeout(sessionTtl).withId(token).withName(token).withPerson(person);
+                    sessionProvider.addSession(session);
+                    return session;
+                }
+                return existedSession;
+            }
+        }
+        throw new UnauthorizedException("Empty token");
+    }
 
     @Override
     protected Person getAdminPerson(String token) {
@@ -139,7 +213,7 @@ public class DbAuthProvider extends BaseDbAuthProvider {
         final String password = emptyIfNull(request.getParameter(PARAM_PASSWORD));
 
         final String token = emptyIfNull(request.getHeader(TOKEN_KEY));
-        if ((login.equals(adminLogin) && adminPasswordMatches(password)) || token.equals(adminToken)){
+        if ((login.equals(adminLogin) && adminPasswordMatches(password)) || isAdminToken(token)){
             Session adminSession = (Session) new Session().withIsAdmin(true).
                     withId(
                             isEmpty(token) ? UUID.randomUUID().toString() : token
@@ -192,7 +266,7 @@ public class DbAuthProvider extends BaseDbAuthProvider {
 
     @Override
     protected Person findPersonByApiToken(String token) {
-        if (!isEmpty(token) && token.equals(adminToken)){
+        if (isAdminToken(token)){
             return new Person().withLogin(adminLogin).withFirstName("admin");
         }
         throw new UnauthorizedException();
