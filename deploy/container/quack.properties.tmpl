@@ -19,6 +19,8 @@ auth.admin.logins=${AUTH_ADMIN_LOGINS}
 # The admin API token (Whoru-Api-Token header). The entrypoint sets a fresh random value at each start
 # unless AUTH_ADMIN_TOKEN is given; it is never empty here (empty would make the war's value apply).
 auth.admin.token=${AUTH_ADMIN_TOKEN}
+# true = accept a weak AUTH_ADMIN_TOKEN such as "abc" (INSECURE; see AUTH_ADMIN_TOKEN_ALLOW_WEAK).
+auth.admin.token.allow.weak=${AUTH_ADMIN_TOKEN_ALLOW_WEAK}
 #Hazelcast
 entity.lock.ttl.min=${ENTITY_LOCK_TTL_MIN}
 hazelcast.group.name=${HAZELCAST_GROUP_NAME}

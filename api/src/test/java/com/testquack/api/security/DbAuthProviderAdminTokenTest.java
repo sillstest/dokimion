@@ -1,5 +1,6 @@
 package com.testquack.api.security;
 
+import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.junit.Before;
@@ -121,6 +122,30 @@ public class DbAuthProviderAdminTokenTest {
         assertThat(sessions.getSessionById("someone-else"), notNullValue());
     }
 
+    @Test
+    public void allowWeakAcceptsTheOldTokenAndItsCookie() throws Exception {
+        provider.allowWeakAdminToken = true;
+        set("adminToken", "abc");
+        provider.checkAdminToken(); // no refusal
+
+        Session session = provider.doAuth(request(Map.of("Whoru-Api-Token", "abc"), Map.of()), response());
+        assertThat(session.isIsAdmin(), is(true));
+        assertThat(session.getId(), is("abc"));
+
+        provider.checkAdminToken(); // as at the next start: the "abc" session is kept
+        assertThat(sessions.getSessionById("abc"), notNullValue());
+
+        // A tool that only sends the cookie whoruSessionId=abc is now an admin.
+        HttpServletRequest cookieOnly = request(Map.of(), Map.of(), new Cookie("whoruSessionId", "abc"));
+        assertThat(provider.isAuthenticated(cookieOnly), is(true));
+        assertThat(provider.getSession(cookieOnly).isIsAdmin(), is(true));
+    }
+
+    @Test
+    public void allowWeakIsOffByDefault() {
+        assertThat(provider.allowWeakAdminToken, is(false));
+    }
+
     // ---- helpers ----
 
     private void set(String field, Object value) throws Exception {
@@ -129,7 +154,8 @@ public class DbAuthProviderAdminTokenTest {
         f.set(provider, value);
     }
 
-    private static HttpServletRequest request(Map<String, String> headers, Map<String, String> params) {
+    private static HttpServletRequest request(Map<String, String> headers, Map<String, String> params,
+                                              Cookie... cookies) {
         Map<String, String> lower = new HashMap<>();
         headers.forEach((k, v) -> lower.put(k.toLowerCase(Locale.ROOT), v));
         return (HttpServletRequest) Proxy.newProxyInstance(HttpServletRequest.class.getClassLoader(),
@@ -138,6 +164,7 @@ public class DbAuthProviderAdminTokenTest {
                         case "getHeader": return lower.get(((String) args[0]).toLowerCase(Locale.ROOT));
                         case "getParameter": return params.get((String) args[0]);
                         case "getRemoteAddr": return "10.0.0.1";
+                        case "getCookies": return cookies.length == 0 ? null : cookies;
                         default:
                             Class<?> type = method.getReturnType();
                             if (type == boolean.class) return false;

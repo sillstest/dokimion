@@ -7,6 +7,7 @@ import com.testquack.services.UserService;
 import com.testquack.services.errors.EntityNotFoundException;
 import com.hazelcast.core.HazelcastInstanceNotActiveException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import ru.greatbit.whoru.auth.utils.HttpUtils;
@@ -60,19 +61,44 @@ public class DbAuthProvider extends BaseDbAuthProvider {
     static final int MIN_ADMIN_TOKEN_LENGTH = 32;
 
     /**
+     * Opt-in escape hatch for tools that still use the old token ("Whoru-Api-Token: abc", then the
+     * cookie whoruSessionId=abc). Off by default. When true, a weak auth.admin.token (such as "abc")
+     * is accepted and its session is kept across restarts of the check below. "abc" is public in
+     * this repo, so anyone who can reach a server with this on can become admin: set it only on a
+     * server that nothing untrusted can reach, and never in production.
+     */
+    @Value("${auth.admin.token.allow.weak:false}")
+    boolean allowWeakAdminToken;
+
+    /**
      * Refuses a weak admin token (the old public default, or anything short) rather than run with it,
      * and drops a session left over from the old default, which would otherwise stay an admin session
      * for anyone sending "Whoru-Api-Token: abc" (or the cookie whoruSessionId=abc) until it expired.
-     * An empty token is fine: it means no admin token at all.
+     * An empty token is fine: it means no admin token at all. auth.admin.token.allow.weak=true skips
+     * both, loudly.
      */
     @PostConstruct
     void checkAdminToken() {
-        if (!isEmpty(adminToken)) {
-            if (adminToken.length() < MIN_ADMIN_TOKEN_LENGTH || adminToken.equals(RETIRED_DEFAULT_ADMIN_TOKEN)) {
-                throw new IllegalStateException("auth.admin.token is too weak: use at least " + MIN_ADMIN_TOKEN_LENGTH
-                        + " random characters, or leave it empty to turn the admin token off");
+        boolean weak = !isEmpty(adminToken)
+                && (adminToken.length() < MIN_ADMIN_TOKEN_LENGTH || adminToken.equals(RETIRED_DEFAULT_ADMIN_TOKEN));
+        if (allowWeakAdminToken) {
+            if (weak) {
+                logger.warn("INSECURE: auth.admin.token.allow.weak=true and auth.admin.token is weak{}: anyone who "
+                        + "knows it (or sends the cookie whoruSessionId=<token>) gets an admin session. "
+                        + "Do not run this way where untrusted clients can connect.",
+                        adminToken.equals(RETIRED_DEFAULT_ADMIN_TOKEN) ? " (the public default \"abc\")" : "");
             }
-        } else {
+            if (isEmpty(adminToken)) {
+                logger.info("No admin API token configured (auth.admin.token is empty): token admin access is off");
+            }
+            return;
+        }
+        if (weak) {
+            throw new IllegalStateException("auth.admin.token is too weak: use at least " + MIN_ADMIN_TOKEN_LENGTH
+                    + " random characters, or leave it empty to turn the admin token off"
+                    + " (or set auth.admin.token.allow.weak=true to accept it anyway, insecurely)");
+        }
+        if (isEmpty(adminToken)) {
             logger.info("No admin API token configured (auth.admin.token is empty): token admin access is off");
         }
         try {
