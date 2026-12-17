@@ -15,7 +15,6 @@ import com.testquack.dal.CommonRepository;
 import com.testquack.dal.UserRepository;
 import ru.greatbit.utils.string.StringUtils;
 import ru.greatbit.whoru.auth.Session;
-import ru.greatbit.whoru.auth.Person;
 
 import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
@@ -81,6 +80,14 @@ public class UserService extends BaseService<User> {
     protected void beforeUpdate(Session session, String projectId, User existing, User entity) {
         super.beforeUpdate(session, projectId, existing, entity);
         if (existing != null) {
+            // Users are read with their password hash and API token removed (findOne), so an update
+            // that does not set them keeps the stored ones instead of wiping them.
+            if (isEmpty(entity.getPassword())) {
+                entity.setPassword(existing.getPassword());
+            }
+            if (isEmpty(entity.getToken())) {
+                entity.setToken(existing.getToken());
+            }
             checkAdminOnlyChange(session, existing, "email", existing.getEmail(), entity.getEmail());
             checkAdminOnlyChange(session, existing, "role", existing.getRole(), entity.getRole());
         }
@@ -136,15 +143,6 @@ public class UserService extends BaseService<User> {
         user.setId(user.getLogin());
         user.setPassword(encryptPassword(user.getPassword(), user.getLogin()));
         user.setPasswordChangeRequired(true);
-    }
-
-    @Override
-    protected void afterSave(Session session, String projectId, User user) {
-       // copy entity's password to session
-       String entityPassword = user.getPassword();
-       Person person = session.getPerson();
-       person.setPassword(entityPassword);
-       session.setPerson(person);
     }
 
     @Override
@@ -288,7 +286,6 @@ public class UserService extends BaseService<User> {
        }
 
        String userLogin = session.getPerson().getLogin();
-       String userPassword = session.getPerson().getPassword();
 
        //if (!session.isIsAdmin() && UserSecurity.isAdmin(userRepository, roleCapRepository, userLogin) == false) {
        if (!session.isIsAdmin()) {
@@ -298,8 +295,7 @@ public class UserService extends BaseService<User> {
              User user = findOne(session, null, userLogin);
              user.setLocked(lockedValue);
              user.setLogin(userLogin);
-	     if (!userPassword.equals("")) 
-                user.setPassword(userPassword);
+             // The password hash and API token are kept by beforeUpdate (sessions do not carry them).
 
              User updatedUser = save(session, null, user);
              if (updatedUser == null) {

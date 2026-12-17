@@ -162,23 +162,23 @@ public class DbAuthProvider extends BaseDbAuthProvider {
             throw new UnauthorizedException("Incorrect login or password");
         }
 
-        Person person;
-        if (login.equalsIgnoreCase(this.adminLogin) && adminPasswordMatches(password)) {
-            person = getAdminPerson(login, password);
-        } else {
-            person = findPersonByLogin(login);
+        // Checked against the user record itself: sessions (and so the Person built below) do not
+        // carry the password hash. The admin signs in through doAuth, never here.
+        User user = findUserByLogin(login);
+        if (user == null || !login.equals(user.getLogin()) || user.isDeleted()) {
+            throw new UnauthorizedException("Incorrect login or password");
         }
+        if (!passwordMatches(user, password)) {
+            throw new UnauthorizedException("Incorrect login or password");
+        }
+        return dbAuthAs(login, response, convertUser(user));
+    }
 
-        if (person!= null
-                && login.equals(person.getLogin())
-                && person.isActive()
-		&& StringUtils.getMd5String(password + login).equals(person.getPassword())) {
-                //&& getMd5(password, login).equals(person.getPassword())){
-
-            return dbAuthAs(login, response, person);
-        } else {
-		throw new UnauthorizedException("Incorrect login or password");
-	}
+    private static boolean passwordMatches(User user, String password) throws NoSuchAlgorithmException {
+        String stored = user.getPassword();
+        return !isEmpty(stored) && MessageDigest.isEqual(
+                StringUtils.getMd5String(password + user.getLogin()).getBytes(StandardCharsets.UTF_8),
+                stored.getBytes(StandardCharsets.UTF_8));
     }
 
     private Session dbAuthAs(String login, HttpServletResponse response, Person person) {
@@ -274,11 +274,15 @@ public class DbAuthProvider extends BaseDbAuthProvider {
 
     @Override
     protected Person findPersonByLogin(String login) {
+        User user = findUserByLogin(login);
+        return user == null ? null : convertUser(user);
+    }
 
-        // Unknown login is an ordinary failed sign-in: return null (-> 401) rather than letting
-        // EntityNotFoundException reach authImpl, which logs it as an ERROR with a stack trace.
+    // The stored user record (password hash included), or null for an unknown login: an ordinary
+    // failed sign-in (-> 401), not an EntityNotFoundException that authImpl would log as an ERROR.
+    private User findUserByLogin(String login) {
         try {
-            return convertUser(userService.findOne(null, new Filter().withField("login", login)));
+            return userService.findOne(null, new Filter().withField("login", login));
         } catch (EntityNotFoundException e) {
             return null;
         }
@@ -325,7 +329,8 @@ public class DbAuthProvider extends BaseDbAuthProvider {
                 withLogin(user.getLogin()).
                 withActive(true).
                 withDefaultPassword(user.isPasswordChangeRequired()).
-                withPassword(user.getPassword()).
+                // No password hash: the Person goes into the session, which is returned to the
+                // browser (/user/login, /user/session) and kept in the session store.
                 withRoles(user.getRole());
     }
 }
