@@ -1,0 +1,25 @@
+# Trivy findings accepted for now on langtech_main.
+# Each entry needs a reason and an expiry. When an entry expires, Trivy reports the finding
+# again, so someone looks at it once more: renew it with a new date or fix it. Entries are
+# tied to the package version (purls), so upgrading the package ends them too.
+#
+# Check the Java dependencies of the source tree locally, from the repo root (offline, using
+# ~/.m2; Maven Central rate-limits Trivy otherwise):
+#   docker run --rm -v trivy-cache:/root/.cache -v ~/.m2:/root/.m2:ro -v "$PWD":/src:ro \
+#     aquasec/trivy:0.77.0 fs --offline-scan --scanners vuln --severity CRITICAL,HIGH \
+#     --skip-dirs '**/node_modules' --skip-dirs '**/target' \
+#     --ignorefile /src/.trivyignore.yaml /src
+#   (the vulnerability DB needs about 1 GB in the trivy-cache volume; check free disk first)
+
+vulnerabilities:
+  - id: CVE-2016-1000027
+    purls:
+      - pkg:maven/org.springframework/spring-web@5.3.39
+    statement: >-
+      Java deserialization in Spring's HttpInvokerServiceExporter (Spring remoting). Dokimion
+      does not use HTTP Invoker or any Spring remoting (no org.springframework.remoting or
+      HttpInvoker in the code or config), so the vulnerable code is never reached. There is no
+      fixed 5.3.x release: the fix is Spring 6, which needs the Jakarta migration (main's J2,
+      467a6e8d). spring-web itself stays: jersey-spring5 and web.xml's ContextLoaderListener
+      need it. Accepted 2026-12-17.
+    expired_at: 2027-06-17
