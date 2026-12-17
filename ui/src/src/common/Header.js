@@ -103,7 +103,7 @@ function Header({ session: sessionProp, project, onSessionChange, history }) {
   if (session.id) {
     profileContext = (
       <span>
-        {(!session.metainfo || !session.metainfo.organizationsEnabled) && (
+        {(!session.metainfo || !session.metainfo.organizationsEnabled) && !Utils.isBuiltInAdmin(session) && (
           <div>
             <a className="dropdown-item" href={"/user/profile/" + session.person.login}>
               Profile

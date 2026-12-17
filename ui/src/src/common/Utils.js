@@ -274,6 +274,13 @@ export function isAdmin(userSession) {
   return false;
 }
 
+// The built-in admin (auth.admin.login in quack.properties) is a config-only account: the
+// server builds its session in memory with isAdmin=true and a Person carrying no login, and
+// it has no row in the users collection. Database users always have person.login set.
+export function isBuiltInAdmin(userSession) {
+  return !!(userSession && userSession.isAdmin === true && userSession.person && !userSession.person.login);
+}
+
 export function isUserOwnerOrAdmin(userSession, createdById) {
   if (userSession) {
     if (userSession.isAdmin) {
