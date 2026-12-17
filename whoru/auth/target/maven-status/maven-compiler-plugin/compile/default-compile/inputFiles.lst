@@ -1,0 +1,16 @@
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/AuthProvider.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/Session.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/SessionProvider.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/error/UnauthorizedException.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/providers/BaseAuthProvider.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/providers/BaseDbAuthProvider.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/providers/InmemSessionProvider.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/providers/StubAuthProvider.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/utils/AuthUtil.java
+/w/whoru/auth/src/main/java/ru/greatbit/whoru/auth/utils/HttpUtils.java
+/w/whoru/auth/target/generated-sources/xjc/ru/greatbit/whoru/auth/BaseSession.java
+/w/whoru/auth/target/generated-sources/xjc/ru/greatbit/whoru/auth/Gender.java
+/w/whoru/auth/target/generated-sources/xjc/ru/greatbit/whoru/auth/ObjectFactory.java
+/w/whoru/auth/target/generated-sources/xjc/ru/greatbit/whoru/auth/Person.java
+/w/whoru/auth/target/generated-sources/xjc/ru/greatbit/whoru/auth/RedirectResponse.java
+/w/whoru/auth/target/generated-sources/xjc/ru/greatbit/whoru/auth/package-info.java

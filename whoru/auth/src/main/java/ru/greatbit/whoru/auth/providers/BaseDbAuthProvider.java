@@ -51,7 +51,7 @@ public abstract class BaseDbAuthProvider extends BaseAuthProvider{
 
         if (!isEmpty(token)) {
             Person person;
-            if (token.equals(this.adminToken)){
+            if (isAdminToken(token)){
                 person = getAdminPerson(token);
             } else {
                 person = findPersonByApiToken(token);

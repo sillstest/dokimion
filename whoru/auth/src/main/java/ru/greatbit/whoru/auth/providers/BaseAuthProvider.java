@@ -13,6 +13,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -48,8 +50,24 @@ public abstract class BaseAuthProvider implements AuthProvider {
     @Value("${auth.admin.password}")
     protected String adminPassword;
 
-    @Value("${auth.admin.token}")
+    /**
+     * The admin API token (sent as the Whoru-Api-Token header). Empty or unset = no admin token: it
+     * must never match an empty or missing header, see {@link #isAdminToken}.
+     */
+    @Value("${auth.admin.token:}")
     protected String adminToken;
+
+    /**
+     * Whether a request's token is the admin token. False whenever either is empty: doAuth reads a
+     * missing header as "", so a plain equals() with an empty setting made every login an admin.
+     * Constant-time, so the comparison does not leak how much of a guess was right.
+     */
+    protected boolean isAdminToken(String token) {
+        if (isEmpty(adminToken) || isEmpty(token)) {
+            return false;
+        }
+        return MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), adminToken.getBytes(StandardCharsets.UTF_8));
+    }
 
     @Value("${auth.login.page.url:/login}")
     protected String loginPageUrl;
@@ -68,7 +86,7 @@ public abstract class BaseAuthProvider implements AuthProvider {
         final String login = emptyIfNull(request.getParameter(PARAM_LOGIN));
         final String password = emptyIfNull(request.getParameter(PARAM_PASSWORD));
         final String token = emptyIfNull(request.getHeader(TOKEN_KEY));
-        if ((login.equals(adminLogin) && password.equals(adminPassword)) || token.equals(adminToken)){
+        if ((login.equals(adminLogin) && password.equals(adminPassword)) || isAdminToken(token)){
             Session adminSession = (Session) new Session().withIsAdmin(true).
                     withId(
                             isEmpty(token) ? UUID.randomUUID().toString() : token

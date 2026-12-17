@@ -110,45 +110,6 @@ public class DbAuthProvider extends BaseDbAuthProvider {
         }
     }
 
-    /**
-     * Whether a request's token is the admin token. False whenever either is empty: doAuth reads a
-     * missing header as "", so a plain equals() with an empty setting made every login an admin.
-     * Constant-time, so the comparison does not leak how much of a guess was right.
-     * (On main this lives in whoru's BaseAuthProvider; this branch uses the whoru 1.9 jar, so it
-     * lives here, with authByToken below overriding the jar's plain-equals() version.)
-     */
-    protected boolean isAdminToken(String token) {
-        if (isEmpty(adminToken) || isEmpty(token)) {
-            return false;
-        }
-        return MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), adminToken.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** Same as whoru 1.9 BaseDbAuthProvider.authByToken, but with {@link #isAdminToken}. */
-    @Override
-    public Session authByToken(HttpServletRequest request, HttpServletResponse response) {
-        String token = HttpUtils.getTokenValueFromHeaders(request);
-
-        if (!isEmpty(token)) {
-            Person person;
-            if (isAdminToken(token)) {
-                person = getAdminPerson(token);
-            } else {
-                person = findPersonByApiToken(token);
-            }
-            if (person != null) {
-                Session existedSession = sessionProvider.getSessionById(token);
-                if (existedSession == null) {
-                    Session session = (Session) new Session().withTimeout(sessionTtl).withId(token).withName(token).withPerson(person);
-                    sessionProvider.addSession(session);
-                    return session;
-                }
-                return existedSession;
-            }
-        }
-        throw new UnauthorizedException("Empty token");
-    }
-
     @Override
     protected Person getAdminPerson(String token) {
         return null;

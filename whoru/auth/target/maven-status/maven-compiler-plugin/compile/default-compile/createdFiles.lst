@@ -1,0 +1,16 @@
+ru/greatbit/whoru/auth/package-info.class
+ru/greatbit/whoru/auth/providers/BaseDbAuthProvider.class
+ru/greatbit/whoru/auth/SessionProvider.class
+ru/greatbit/whoru/auth/Gender.class
+ru/greatbit/whoru/auth/RedirectResponse.class
+ru/greatbit/whoru/auth/providers/BaseAuthProvider.class
+ru/greatbit/whoru/auth/Session.class
+ru/greatbit/whoru/auth/ObjectFactory.class
+ru/greatbit/whoru/auth/providers/StubAuthProvider.class
+ru/greatbit/whoru/auth/utils/HttpUtils.class
+ru/greatbit/whoru/auth/error/UnauthorizedException.class
+ru/greatbit/whoru/auth/Person.class
+ru/greatbit/whoru/auth/BaseSession.class
+ru/greatbit/whoru/auth/providers/InmemSessionProvider.class
+ru/greatbit/whoru/auth/utils/AuthUtil.class
+ru/greatbit/whoru/auth/AuthProvider.class

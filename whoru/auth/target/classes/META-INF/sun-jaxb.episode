@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<bindings version="3.0" xmlns="https://jakarta.ee/xml/ns/jaxb">
+  <bindings scd="x-schema::tns" if-exists="true" auto-acknowledge="true" xmlns:tns="urn:auth.whoru.greatbit.ru">
+    <schemaBindings map="false">
+      <package name="ru.greatbit.whoru.auth"/>
+    </schemaBindings>
+    <bindings scd="~tns:Person" if-exists="true" auto-acknowledge="true">
+      <class ref="ru.greatbit.whoru.auth.Person"/>
+    </bindings>
+    <bindings scd="~tns:BaseSession" if-exists="true" auto-acknowledge="true">
+      <class ref="ru.greatbit.whoru.auth.BaseSession"/>
+    </bindings>
+    <bindings scd="~tns:RedirectResponse" if-exists="true" auto-acknowledge="true">
+      <class ref="ru.greatbit.whoru.auth.RedirectResponse"/>
+    </bindings>
+    <bindings scd="~tns:Gender" if-exists="true" auto-acknowledge="true">
+      <typesafeEnumClass ref="ru.greatbit.whoru.auth.Gender"/>
+    </bindings>
+  </bindings>
+</bindings>
+
