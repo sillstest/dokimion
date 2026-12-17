@@ -9,13 +9,37 @@ function Profile({ match }) {
   const profileId = match?.params?.profileId;
   const [profile, setProfile] = useState({});
   const [message, setMessage] = useState("");
+  const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
     if (!profileId) return;
+    setNotFound(false);
     Backend.get("user/" + profileId)
       .then(response => setProfile(response))
-      .catch(error => setMessage("Couldn't get user: " + error));
+      .catch(error => {
+        // 404 = no row in the users collection, e.g. the built-in admin account
+        // (auth.admin.login), which exists only in quack.properties.
+        if (String(error).includes("(404)")) {
+          setNotFound(true);
+        } else {
+          setMessage("Couldn't get user: " + error);
+        }
+      });
   }, [profileId]);
+
+  if (notFound) {
+    return (
+      <div>
+        <h3>
+          <span className="text-muted">User: {profileId}</span>
+        </h3>
+        <p>
+          There is no user profile for this account. The built-in admin account has no profile; log in as a regular user
+          to view or change a profile.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div>
