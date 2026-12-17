@@ -11,6 +11,8 @@ public class User {
 
     String adminPassword = AdminPassword.getDecryptedString();
 
+    System.out.println("adminPassword: " + adminPassword);
+
     try {
        // laptop VM - ProcessBuilder pb = new ProcessBuilder("/usr/bin/mongosh")
        ProcessBuilder pb = new ProcessBuilder("/usr/bin/mongosh", "-u", "admin", "-p", adminPassword)
